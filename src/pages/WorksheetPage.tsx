@@ -310,7 +310,6 @@ export default function WorksheetPage() {
    */
   const rows = useInfiniteQuery({
     queryKey: ['claim-items', claimId, status],
-    initialPageParam: 0,
     /**
      * REFETCH WHILE PRICING IS RUNNING.
      *
@@ -328,14 +327,34 @@ export default function WorksheetPage() {
      */
     refetchInterval: () => (pricingRef.current ? 10_000 : false),
     refetchIntervalInBackground: false,
-    queryFn: ({ pageParam }) =>
-      api.get<ClaimItemListResponse>(
-        `/v1/claim_items?claim_id=${encodeURIComponent(claimId)}&limit=${PAGE_SIZE}&offset=${pageParam}` +
-          (status ? `&status=${status}` : ''),
-      ),
+    /**
+     * LINE 0001 FIRST, then walk toward the newest -- like a spreadsheet.
+     *
+     * The route returns NEWEST FIRST and has no order parameter, so offset 0
+     * is the END of the worksheet. Fetching it first drew lines 393-492 and
+     * then inserted every older page ABOVE the reader: on a 492-line claim the
+     * top line stepped 0393 -> 0293 -> 0193 -> 0093 -> 0001 over ~5 s after a
+     * reload. Nothing else behaves like that; Excel opens at A1.
+     *
+     * So the first page is the TAIL of the list (the oldest rows): one tiny
+     * `limit=1` probe reads `count`, then the last `PAGE_SIZE` rows are fetched.
+     * Each further page steps back toward offset 0, i.e. toward newer lines,
+     * which render BELOW what is already on screen. Nothing ever lands above
+     * the reader, and the scroll-near-the-bottom fetch now means what it says.
+     */
+    queryFn: async ({ pageParam }) => {
+      const url = (offset: number, limit: number) =>
+        `/v1/claim_items?claim_id=${encodeURIComponent(claimId)}&limit=${limit}&offset=${offset}` +
+        (status ? `&status=${status}` : '')
+      if (pageParam) return api.get<ClaimItemListResponse>(url(pageParam.offset, pageParam.limit))
+      const probe = await api.get<ClaimItemListResponse>(url(0, 1))
+      return api.get<ClaimItemListResponse>(url(Math.max(0, probe.count - PAGE_SIZE), PAGE_SIZE))
+    },
+    initialPageParam: null as { offset: number; limit: number } | null,
     getNextPageParam: (last) => {
-      const next = last.offset + last.items.length
-      return next < last.count ? next : undefined
+      if (last.offset <= 0) return undefined
+      const offset = Math.max(0, last.offset - PAGE_SIZE)
+      return { offset, limit: last.offset - offset }
     },
     /**
      * The PUBLIC sample rides out a backend wobble; a real claim does not.
@@ -474,6 +493,118 @@ export default function WorksheetPage() {
   }
 
   /** Merge a partial row into the cached pages without a network call. */
+  /**
+   * The same splice across MANY rows, in one pass over each cache.
+   *
+   * Filing a selection into a room used to call `refresh()`, which
+   * invalidates the paged grid AND the flat list the other four screens read
+   * — on a 492-line claim that is about ten requests, and the owner watched
+   * "Kitchen" take over ten seconds to appear on rows the server had already
+   * updated.
+   *
+   * ⛔ SAFE HERE, AND ONLY HERE, because filing touches no server-owned
+   * money. `assign-room` writes `room_id` and `room_area` and nothing else:
+   * no price, no tax, no depreciation. We know both values before the call
+   * returns, so there is nothing to wait for and nothing to guess. An edit
+   * that moves money still re-reads — see the override path, which does not
+   * use this.
+   */
+  const patchRowsInCache = (ids: readonly number[], patch: Partial<ClaimItem>) => {
+    const want = new Set(ids)
+    queryClient.setQueryData<InfiniteData<ClaimItemListResponse>>(
+      ['claim-items', claimId, status],
+      (prev) =>
+        prev && {
+          ...prev,
+          pages: prev.pages.map((page) => ({
+            ...page,
+            items: page.items.map((row) => (want.has(row.id) ? { ...row, ...patch } : row)),
+          })),
+        },
+    )
+    queryClient.setQueryData<ClaimItemListResponse>(
+      ['claim-items-flat', claimId],
+      (prev) =>
+        prev && {
+          ...prev,
+          items: prev.items.map((row) => (want.has(row.id) ? { ...row, ...patch } : row)),
+        },
+    )
+  }
+
+  /**
+   * Take rows OUT of both caches.
+   *
+   * Exact rather than optimistic, because of rule 22b: a delete leaves a GAP
+   * in the line numbers and never renumbers what is left — an export already
+   * sent to a carrier cites those numbers. So there is nothing to recompute
+   * and nothing to guess; the rows that remain are the rows that remained.
+   *
+   * `count` is the claim total carried on every page, so it moves on all of
+   * them — the lesson from the Add-item splice, which bumped one page and
+   * made the footer report a mismatch against page zero.
+   */
+  const dropRowsFromCache = (ids: readonly number[]) => {
+    const gone = new Set(ids)
+    queryClient.setQueryData<InfiniteData<ClaimItemListResponse>>(
+      ['claim-items', claimId, status],
+      (prev) => {
+        if (!prev) return prev
+        let removed = 0
+        const pages = prev.pages.map((page) => {
+          const kept = page.items.filter((row) => !gone.has(row.id))
+          removed += page.items.length - kept.length
+          return { ...page, items: kept }
+        })
+        return { ...prev, pages: pages.map((page) => ({ ...page, count: page.count - removed })) }
+      },
+    )
+    queryClient.setQueryData<ClaimItemListResponse>(['claim-items-flat', claimId], (prev) => {
+      if (!prev) return prev
+      const kept = prev.items.filter((row) => !gone.has(row.id))
+      return { ...prev, items: kept, count: prev.count - (prev.items.length - kept.length) }
+    })
+  }
+
+  /**
+   * After a write, ASK THE SERVER WHAT THE ROW IS NOW.
+   *
+   * ⛔ THE RULE THIS REPLACES was "copy the fields the response mentions",
+   * and it failed three times in three days — each looking like a different
+   * bug, all of them the same mistake: guessing which fields moved.
+   *
+   *   - The amber coverage-cap tint survived a class change, because
+   *     `special_limits` is derived from the class and is not in `applied`.
+   *   - A line labelled "Garage" was not IN Garage, because typing a
+   *     Room/Area now creates the room and sets `room_id` server-side, and
+   *     that is not in `applied` either.
+   *   - A reclassified collectible was shaded amber on item 9553, from the
+   *     same family of guesswork one layer down.
+   *
+   * A write can change more than it was asked to: the engine recomputes a
+   * rate, re-evaluates `manual_reason`, files a room, clears a flag. The
+   * response carries SOME of that. Rather than enumerate which — a list that
+   * is wrong the moment the backend adds a field — this re-reads the row and
+   * lets every value the server returns win.
+   *
+   * Merged over the cached row, not swapped for it: a merge cannot drop a
+   * field the detail endpoint happens not to return, and the server still
+   * wins on everything it does.
+   *
+   * Cost is ONE small GET per edit — a row, never the claim. It runs AFTER
+   * the optimistic splice, so the cell still answers instantly and this only
+   * corrects what the response could not say. Failure is not fatal: the
+   * splice stands and the next full read settles it.
+   */
+  const rereadRow = (id: number) => {
+    void api
+      .get<ClaimItem>(`/v1/claim_items/${id}`)
+      .then((fresh) => patchRowInCache(id, fresh))
+      .catch(() => {
+        /* The write landed; only our copy of it is behind. */
+      })
+  }
+
   const patchRowInCache = (id: number, patch: Partial<ClaimItem>) => {
     queryClient.setQueryData<InfiniteData<ClaimItemListResponse>>(
       ['claim-items', claimId, status],
@@ -532,6 +663,11 @@ export default function WorksheetPage() {
        */
       patchRowInCache(id, { ...data.applied, ...moneyFrom(data) })
       applyTotals(data.claim_totals)
+
+      /* An override routes through the engine, so the row can come back
+         with a rate, a basis, a manual_reason or a coverage-cap flag that
+         `applied` never mentioned. Not enumerated — re-read. */
+      rereadRow(id)
     },
   })
 
@@ -539,9 +675,19 @@ export default function WorksheetPage() {
   const editLine = useMutation({
     mutationFn: ({ id, body }: { id: number; body: Record<string, string | null> }) =>
       editDisplayLine(id, body),
-    onSuccess: (result, { id }) => {
+    onSuccess: (result, { id, body }) => {
       patchRowInCache(id, { ...(result.applied as Partial<ClaimItem>), ...moneyFrom(result) })
       applyTotals(result.claim_totals)
+      /* The row itself: a Room/Area write also files the line and may
+         restore the room's own casing, and none of that is in `applied`. */
+      rereadRow(id)
+      /* And the rooms LIST, which the row re-read cannot cover: typing a
+         Room/Area the claim has no room for CREATES that room server-side
+         (backend 60e6ca9 — the text and the room are one thing), so "File in
+         room…" kept the old list until a reload. */
+      if ('room_area' in body) {
+        void queryClient.invalidateQueries({ queryKey: ['rooms', claimId] })
+      }
     },
     onError: (error) =>
       setNotice(error instanceof Error ? error.message : 'That edit was rejected.'),
@@ -563,7 +709,59 @@ export default function WorksheetPage() {
     onSuccess: async (created) => {
       const id = created.item_ids?.[0]
       if (id !== undefined) setNewRowId(id)
-      await queryClient.invalidateQueries({ queryKey: ['claim-items', claimId] })
+      /*
+       * ⛔ READ ONE ROW, NOT THE WHOLE CLAIM.
+       *
+       * This used to AWAIT a full invalidation of the paged grid before the
+       * new line appeared — on a 492-line claim that is five sequential page
+       * fetches, and the owner waited about ten seconds to type into a blank
+       * row the server had already created.
+       *
+       * The create returns only an id, so the row itself still has to come
+       * from somewhere; one GET is the cheapest honest source and it keeps
+       * the server as the author of `line_no`, which the client must never
+       * invent (rule 22b: numbers are never reused and never renumbered).
+       *
+       * Appended to the LAST page because a new line takes the highest
+       * number. Both caches, so the Export tab's counts include it — that
+       * one was not even invalidated here before.
+       */
+      if (id !== undefined) {
+        try {
+          const row = await api.get<ClaimItem>(`/v1/claim_items/${id}`)
+          /*
+           * ⛔ `count` IS THE CLAIM TOTAL, REPEATED ON EVERY PAGE — not the
+           * length of the page carrying it. Bumping it on the last page only
+           * left the pages disagreeing, and `total` reads page ZERO, so the
+           * footer immediately said "count mismatch: API reports 1,067, grid
+           * holds 1,068" on a claim where nothing was wrong but this splice.
+           *
+           * The ROW goes on the last page (it has the highest line number);
+           * the COUNT moves on all of them.
+           */
+          queryClient.setQueryData<InfiniteData<ClaimItemListResponse>>(
+            ['claim-items', claimId, status],
+            (prev) =>
+              prev && {
+                ...prev,
+                pages: prev.pages.map((page, i) => ({
+                  ...page,
+                  count: page.count + 1,
+                  items: i === prev.pages.length - 1 ? [...page.items, row] : page.items,
+                })),
+              },
+          )
+          queryClient.setQueryData<ClaimItemListResponse>(
+            ['claim-items-flat', claimId],
+            (prev) => prev && { ...prev, items: [...prev.items, row], count: prev.count + 1 },
+          )
+        } catch {
+          /* The row exists on the server either way; fall back to a re-read
+             rather than leaving the grid without it. */
+          await queryClient.invalidateQueries({ queryKey: ['claim-items', claimId] })
+          void queryClient.invalidateQueries({ queryKey: ['claim-items-flat', claimId] })
+        }
+      }
       void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
       if (id === undefined) return
       // Rows sort by id, so the new line is last: scroll it in and focus its
@@ -661,8 +859,16 @@ export default function WorksheetPage() {
     onSuccess: ({ plan, name }) => {
       setSelected(new Set())
       setNotice(assignSummary(plan, name))
+      /* The room LIST changes (its counts), so that one is re-read. The rows
+         are spliced rather than refetched: see patchRowsInCache for why that
+         is safe on this edit and not on a priced one. */
       void queryClient.invalidateQueries({ queryKey: ['rooms', claimId] })
-      refresh()
+      patchRowsInCache(plan.itemIds, {
+        room_id: plan.roomId,
+        /* Unassigning leaves the TEXT alone, server-side and here: taking a
+           line out of a room does not erase what someone typed. */
+        ...(plan.roomId === null ? {} : { room_area: name }),
+      })
     },
     onError: (error) =>
       setNotice(
@@ -675,15 +881,24 @@ export default function WorksheetPage() {
   })
 
   const removeRows = useMutation({
-    mutationFn: (ids: number[]) => deleteItems(ids),
-    onSuccess: (result) => {
+    mutationFn: async (ids: number[]) => ({ result: await deleteItems(ids), ids }),
+    onSuccess: ({ result, ids }) => {
       setSelected(new Set())
       // No photo is ever deleted -- say so rather than leaving them to guess.
       setNotice(
         `Deleted ${result.deleted} row${result.deleted === 1 ? '' : 's'}` +
           (result.photos_detached ? ` · ${result.photos_detached} photos kept` : ''),
       )
-      refresh()
+      /*
+       * The rows go from the cache; only the CLAIM is re-read, for its
+       * totals, which are the server's. Deleting three rows used to
+       * invalidate both full-claim caches — twenty-two sequential page
+       * fetches on a 1,068-line claim, and the owner watched three rows take
+       * fifteen seconds to disappear.
+       */
+      dropRowsFromCache(ids)
+      void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['rooms', claimId] })
     },
     onError: (error) =>
       setNotice(error instanceof Error ? error.message : 'Delete failed.'),
@@ -695,7 +910,13 @@ export default function WorksheetPage() {
    * a row's number can never depend on scroll position or on which filter is
    * active. See lib/rows.ts.
    */
-  const items = useMemo(() => numberRows(rows.data?.pages.flatMap((p) => p.items) ?? []), [rows.data])
+  // De-duplicated by id: pages are offsets into a newest-first list, so a line
+  // added mid-walk shifts the next page by one and repeats a row we hold.
+  const items = useMemo(() => {
+    const byId = new Map<number, ClaimItem>()
+    for (const page of rows.data?.pages ?? []) for (const it of page.items) byId.set(it.id, it)
+    return numberRows([...byId.values()])
+  }, [rows.data])
 
 
 
@@ -844,9 +1065,10 @@ export default function WorksheetPage() {
    * rendered: the window follows the scroll position, so the row is drawn
    * because we scrolled there, not the other way round.
    *
-   * Waits for the LAST page, because an index into a half-loaded list points at
-   * the wrong row -- this grid's first page is the newest 100 (the API is
-   * newest-first), so until everything is in, index 0 is not line 1.
+   * Waits for EVERY page, because an index into a half-loaded list points at
+   * the wrong row. Still true since 5939b3d made the client fetch the oldest
+   * page first: the grid now opens on line 0001, but a partially loaded list
+   * is still short at the END, so an index near the bottom lands nowhere.
    */
   const [params] = useSearchParams()
   const wantedItem = Number(params.get('item')) || null
@@ -896,11 +1118,11 @@ export default function WorksheetPage() {
    * which only loaded on scrolling DOWN -- and an adjuster looking for line 1
    * scrolls up, where there is nothing to trigger.
    *
-   * Infinite scroll assumes the first page is the start of the list. Here it is
-   * the end of it, so the assumption is simply wrong on this screen. Until the
-   * route takes an order parameter, the honest fix is to stop pretending the
-   * grid is paged: fetch the rest immediately, in the background, so the top
-   * fills in on its own.
+   * Infinite scroll assumes the first page is the start of the list. The
+   * query above now makes that true -- it fetches the oldest page first and
+   * walks toward the newest (2026-11-22) -- and the rest is still pulled
+   * immediately in the background so the whole claim is in hand for search,
+   * filters and totals. New pages only ever append BELOW the reader.
    *
    * The scroll trigger below stays as the backstop for very long claims, where
    * these fetches are still arriving while someone is already reading.
@@ -953,6 +1175,15 @@ export default function WorksheetPage() {
               title="More photos for this claim — they become new line items"
             >
               <Icon d={I.plus} size={12} /> Add photos
+            </Link>
+            {/* Same control as the overview's (§5e) -- the worksheet is where
+                the adjuster is working, so it lives here too. */}
+            <Link
+              className="k-btn k-btn--ghost"
+              to={`/claims/${encodeURIComponent(claimId)}/receipts`}
+              title="Turn the insured's purchase receipts into lines — for items that are gone"
+            >
+              <Icon d={I.receipt} size={12} /> Add receipts
             </Link>
             {/* Only when there IS something waiting: a permanent zero-badge
                 teaches people to ignore the control. */}
@@ -1543,7 +1774,7 @@ export default function WorksheetPage() {
 
       {rows.data ? (
         <div className={docked && openRow !== null ? 'k-grid-dock' : 'k-grid-dock k-grid-dock--off'}>
-          <section className="k-grid" style={gridStyle}>
+          <section className="k-grid" style={gridStyle} data-ws-more={loadingRest ? '1' : undefined}>
             <div className="k-row k-row--head">
               {HEADERS.map(([cls, label]) =>
                 cls === 'k-c--check' ? (
@@ -1588,7 +1819,7 @@ export default function WorksheetPage() {
                 </div>
               </div>
             ) : groups ? (
-              groups.map(([category, groupItems]) => (
+              groups.map(([category, groupItems], gi) => (
                 <div key={category}>
                   <div className="k-grp">
                     <span>
@@ -1596,9 +1827,12 @@ export default function WorksheetPage() {
                       <span className="k-grp-n">{groupItems.length}</span>
                     </span>
                   </div>
-                  {groupItems.map((item) => (
+                  {groupItems.map((item, ii) => (
                     <Row
                       key={item.id}
+                      rowIndex={
+                        groups.slice(0, gi).reduce((a, [, g]) => a + g.length, 0) + ii
+                      }
                       item={item}
                       n={item.lineNo}
                       selected={selected.has(item.id)}
@@ -1621,9 +1855,10 @@ export default function WorksheetPage() {
             ) : (
               <>
                 {padTop > 0 ? <div style={{ height: padTop }} /> : null}
-                {visible.slice(startIdx, endIdx).map((item) => (
+                {visible.slice(startIdx, endIdx).map((item, i) => (
                   <Row
                   key={item.id}
+                  rowIndex={startIdx + i}
                   item={item}
                   n={item.lineNo}
                   selected={selected.has(item.id)}
@@ -1702,13 +1937,20 @@ export default function WorksheetPage() {
               {/*
                 * ⛔ DO NOT STATE A TOTAL WE DO NOT HAVE YET.
                 *
-                * THE API IS NEWEST-FIRST, so page one of a 263-line claim is
-                * lines 0164-0263 -- the TAIL rendered at the top of the grid.
-                * For the second it takes the rest to arrive, the footer read
-                * "Showing 100 of 100 items · All changes saved": a confident,
-                * wrong total under a confident, wrong first row. The owner
-                * read it as every age resetting to 1, because the rows he was
-                * looking at were not the rows he expected to be looking at.
+                * The API is newest-first, and the client USED to render its
+                * first response straight away -- so a 263-line claim opened on
+                * lines 0164-0263, the tail at the top of the grid, and the
+                * footer read "Showing 100 of 100 items · All changes saved":
+                * a confident wrong total under a confident wrong first row.
+                * The owner read it as every age resetting to 1, because the
+                * rows he was looking at were not the rows he expected.
+                *
+                * 5939b3d fixed the ordering (the client now asks for the
+                * oldest page first, so the grid opens on 0001). This guard
+                * stays, because the TOTAL is still unknown until the last
+                * page lands: the count is right now but incomplete, and
+                * saying "100 of 100" about a 263-line claim was never only an
+                * ordering problem.
                 *
                 * `isFetchingNextPage` alone did not cover it -- there is a gap
                 * between one page settling and the next being requested, and
@@ -2001,6 +2243,23 @@ function SourceCell({
     )
   }
 
+  /**
+   * A receipt line (§5e) has no Source Link by contract -- the receipt image
+   * is the source. Says so instead of offering the "+ add" chip, which would
+   * invite pasting a store search over a price the receipt already proves.
+   * An adjuster-supplied URL still wins if one was attached.
+   */
+  if (item.valuation_basis === 'receipt' && !comp?.link && !shownUrl) {
+    return (
+      <span
+        title="Source: purchase receipt"
+        style={{ fontSize: 11.5, color: 'var(--k-fg-3)', whiteSpace: 'nowrap' }}
+      >
+        Receipt
+      </span>
+    )
+  }
+
   if (comp?.link) {
     return (
       <a
@@ -2058,6 +2317,7 @@ function Money({ value }: { value: number | null | undefined }) {
 }
 
 function Row({
+  rowIndex,
   item,
   n,
   selected,
@@ -2075,6 +2335,8 @@ function Row({
   onNotice,
   isNew,
 }: {
+  /** Index in the loaded grid -- the row half of a cell's keyboard position. */
+  rowIndex: number
   item: NumberedItem
   n: number
   selected: boolean
@@ -2162,6 +2424,7 @@ function Row({
         <EditableCell
           value={item.room_area ?? ''}
           placeholder="Room / area…"
+          pos={{ row: rowIndex, col: 'room' }}
           onCommit={(next) => onEditLine({ room_area: next || null })}
         />
       </div>
@@ -2169,6 +2432,7 @@ function Row({
       <div className="k-c k-c--qty">
         <EditableCell
           value={String(item.quantity)}
+          pos={{ row: rowIndex, col: 'qty' }}
           numeric
           align="right"
           onCommit={(next) => {
@@ -2186,6 +2450,7 @@ function Row({
         <EditableCell
           value={item.description ?? ''}
           placeholder="Describe the item…"
+          pos={{ row: rowIndex, col: 'desc' }}
           onCommit={(next) => onEditLine({ description: next || null })}
           onEnterPastEnd={onAppend}
         />
@@ -2195,6 +2460,7 @@ function Row({
       <div className="k-c k-c--mfr">
         <EditableCell
           value={item.make_mfr ?? ''}
+          pos={{ row: rowIndex, col: 'mfr' }}
           placeholder="—"
           onCommit={(next) => onEditLine({ make_mfr: next || null })}
         />
@@ -2203,6 +2469,7 @@ function Row({
       <div className="k-c k-c--model">
         <EditableCell
           value={item.model_number ?? ''}
+          pos={{ row: rowIndex, col: 'model' }}
           placeholder="—"
           mono
           onCommit={(next) => onEditLine({ model_number: next || null })}
@@ -2245,6 +2512,7 @@ function Row({
         <span className="k-money-sym">$</span>
         <EditableCell
           value={item.rcv === null ? '' : String(item.rcv)}
+          pos={{ row: rowIndex, col: 'rcv' }}
           numeric
           decimals
           align="right"
@@ -2288,6 +2556,7 @@ function Row({
             the server re-runs the engine and returns the four line totals. */}
         <EditableCell
           value={String(item.age_years ?? 0)}
+          pos={{ row: rowIndex, col: 'age' }}
           numeric
           align="right"
           pending={pendingField === 'age_years'}
@@ -2320,6 +2589,7 @@ function Row({
         ) : (
           <EditableCell
             value={deprCellValue(item.depreciation_pct)}
+            pos={{ row: rowIndex, col: 'dep' }}
             numeric
             align="right"
             mono

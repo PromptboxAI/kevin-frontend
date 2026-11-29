@@ -7,6 +7,7 @@ import { API_BASE_URL, SUPABASE_URL } from './lib/env'
 import { registerServiceWorker } from './lib/register-sw'
 import './styles/kevin.css'
 import './index.css'
+import './styles/app-mobile.css'
 
 const queryClient = new QueryClient({
   defaultOptions: {

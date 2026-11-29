@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:dfy": "node --experimental-strip-types --no-warnings --test scripts/test-dfy-pricing.mjs",
+    "test:receipts": "node --experimental-strip-types --no-warnings --test scripts/test-receipt-rules.mjs",
     "test:bot": "node --experimental-strip-types --no-warnings --test scripts/test-bot-guard.mjs",
     "build:bot-corpus": "node --experimental-strip-types --no-warnings scripts/build-bot-corpus.mjs",
     "check:bot-corpus": "node --experimental-strip-types --no-warnings scripts/build-bot-corpus.mjs --check"

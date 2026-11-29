@@ -1,0 +1,266 @@
+/* ── Signed-in app at phone width ──────────────────────────────────
+   kevin.css was built desktop-first for the tool surfaces (CLAUDE.md:
+   "the tool surfaces intentionally stay desktop-width"). That was the plan
+   until the owner opened a live claim on a phone and found it unusable
+   (2026-11-27): .k-shell pins the page to 100dvh with overflow hidden, so
+   the topbar, service banner, claim tabs, claim header, totals and toolbar
+   took the whole screen and the worksheet grid was laid out 0px tall.
+
+   This file is the minimum attempt at a phone layout for every
+   non-marketing screen. Rules:
+   - Everything lives inside ONE breakpoint (820px, the one kevin.css
+     already uses for marketing) so the desktop app is byte-for-byte
+     unchanged above it.
+   - No k- class is restyled for desktop, and no new colour, font or
+     shadow is introduced -- only layout: stacking, wrapping, scrolling.
+   - The worksheet stays a grid. It is not reflowed into cards; at this
+     width it scrolls sideways inside its own box, like a spreadsheet app
+     on a phone. The point is that it is VISIBLE and reachable.
+   Loaded after index.css (main.tsx) so equal-specificity rules win. */
+
+@media (max-width: 820px) {
+  /* ── Shell: let the document scroll ─────────────────────────────
+     Desktop fixes the shell to the viewport so the grid, not the page,
+     scrolls. On a phone the chrome above the grid is taller than the
+     screen, so the page has to scroll past it. Scrollers that relied on
+     the fixed height (claims list, audit) simply grow instead. */
+  .k-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .k-claims-body,
+  .k-audit-main,
+  .k-settings-main,
+  .k-photos-main,
+  .k-photos-side,
+  .k-photos-detail,
+  .k-export-grid {
+    overflow: visible;
+  }
+  .k-audit,
+  .k-photos {
+    height: auto;
+    overflow: visible;
+  }
+
+  /* ── Top bar ────────────────────────────────────────────────────
+     Wordmark + tabs on one line, the page's actions on the next, and the
+     actions scroll sideways rather than stacking into three rows. */
+  .k-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  /* The admin console's seven tabs are wider than the phone; the strip
+     scrolls instead of widening the page. */
+  .k-topbar > div:first-child {
+    gap: 10px !important;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .k-topbar > div:first-child::-webkit-scrollbar { display: none; }
+  .k-topbar > div:first-child * { flex-shrink: 0; }
+  /* Only a strip that carries page actions takes its own line; the avatar
+     alone stays beside the tabs. */
+  .k-topbar > div:last-child:has(> :nth-child(2)) { flex: 1 1 100%; }
+  .k-topbar > div:last-child {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .k-topbar > div:last-child::-webkit-scrollbar { display: none; }
+  /* kevin.css's marketing block sets `.k-topbar div:has(> .k-btn)` to wrap
+     at this width (two-class specificity), so restate nowrap at the same
+     weight or the strip still breaks into rows. */
+  .k-topbar > div:last-child:has(> .k-btn),
+  .k-topbar > div:last-child { flex-wrap: nowrap; }
+  .k-topbar > div:last-child > * { flex-shrink: 0; }
+  /* The avatar belongs at the end of the action strip, not wrapped alone. */
+  .k-topbar .k-tab { padding: 5px 8px; }
+
+  /* ── Claim tabs: one scrolling strip ──────────────────────────── */
+  .k-claim-tabs {
+    padding: 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-wrap: nowrap;
+  }
+  .k-claim-tabs::-webkit-scrollbar { display: none; }
+  .k-claim-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+    margin-right: 8px;
+  }
+
+  /* ── Worksheet ──────────────────────────────────────────────────
+     Header and totals stack; the totals strip scrolls sideways. */
+  .k-claim-hd {
+    padding: 16px 12px 12px;
+    gap: 12px;
+  }
+  .k-claim-hd > * { min-width: 0; max-width: 100%; }
+  .k-totals {
+    width: auto;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .k-totals > div { padding: 8px 12px; }
+  /* Not sticky here: with the DOCUMENT scrolling, a sticky toolbar sat on
+     top of the grid's header row and first line. The grid below is sized
+     to the screen, so once the page is scrolled to it the toolbar sits
+     just above and stays put while the grid scrolls inside itself. */
+  .k-toolbar {
+    position: static;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .k-toolbar > div {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    min-width: 0;
+  }
+  .k-toolbar .k-search {
+    min-width: 0 !important;
+    flex: 1 1 160px;
+  }
+
+  /* The grid gets a real height of its own. The page scrolls the chrome
+     away, then the grid fills the screen and scrolls inside itself (the
+     virtual window needs its own scroller). 64px leaves the status footer
+     under it on screen. */
+  .k-grid-dock {
+    flex: none;
+    height: calc(100dvh - 64px);
+    min-height: 360px;
+  }
+  /* Docked, the item panel cannot sit beside the grid at this width --
+     the 440px column alone is wider than the phone. It covers the screen
+     instead and closes with its own button, like the modal drawer. */
+  .k-grid-dock:not(.k-grid-dock--off) { grid-template-columns: minmax(0, 1fr); }
+  .k-dock {
+    position: fixed;
+    inset: 0;
+    z-index: 41;
+    border-left: 0;
+  }
+  .k-drawer { width: 100vw; border-left: 0; }
+
+  .k-ws-bar { flex-wrap: wrap; row-gap: 8px; }
+  .k-footer { flex-wrap: wrap; row-gap: 6px; padding-left: 12px; padding-right: 12px; }
+
+  /* ── Claims list / Exports ──────────────────────────────────────
+     The roster keeps its columns and scrolls sideways inside its card. */
+  .k-claims-body { padding: 18px 12px 48px; gap: 16px; }
+  .k-claims-toolbar .k-search { min-width: 0 !important; flex: 1 1 100%; }
+  .k-segwrap { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  /* Exports: name, totals, downloads stack instead of three squeezed
+     columns. The totals' inline min-width/right-align go with them. */
+  .k-exp-row { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+  .k-exp-row > * { flex: 1 1 100% !important; min-width: 0 !important; }
+  .k-exp-row > .k-mono { text-align: left !important; }
+  .k-exp-row > :last-child { justify-content: flex-start !important; }
+
+  /* ── Claim overview ─────────────────────────────────────────── */
+  .k-claim-ov-hd {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 18px 12px 16px;
+  }
+  .k-claim-ov-hd > * { min-width: 0; max-width: 100%; }
+  .k-claim-ov-stats {
+    width: auto;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .k-claim-ov-stats > div { padding: 8px 14px; }
+  .k-claim-ov-body { padding: 16px 12px 32px; gap: 14px; }
+  .k-claim-ov-grid,
+  .k-flags-band {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  /* ── Photos: filters, grid, detail stack top to bottom ──────── */
+  .k-photos-body {
+    grid-template-columns: minmax(0, 1fr);
+    flex: none;
+  }
+  .k-photos-side {
+    border-right: 0;
+    border-bottom: 1px solid var(--k-line);
+  }
+  .k-photos-main { padding: 14px 12px; }
+  .k-photos-toolbar { flex-wrap: wrap; gap: 8px; }
+  .k-photos-toolbar .k-search { min-width: 0 !important; flex: 1 1 100%; }
+  .k-photos-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .k-photos-detail {
+    border-left: 0;
+    border-top: 1px solid var(--k-line);
+    height: auto;
+  }
+
+  /* ── Notes & audit ──────────────────────────────────────────── */
+  .k-audit-body { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .k-audit-main { padding: 18px 12px 28px; }
+
+  /* ── Inline-styled header rows ─────────────────────────────────
+     Many page heads are a ported `display:flex; justify-content:
+     space-between` row with a no-shrink action group on the right. At
+     phone width the actions kept their width and crushed the heading to
+     one word per line ("Group / & / stage / photos"). Let them wrap. */
+  .k-intake-body [style*="justify-content: space-between"],
+  .k-settings-main [style*="justify-content: space-between"],
+  .k-adm-body [style*="justify-content: space-between"],
+  .k-claims-body [style*="justify-content: space-between"],
+  .k-claim-ov-body [style*="justify-content: space-between"],
+  .k-export-page [style*="justify-content: space-between"],
+  .k-audit-main [style*="justify-content: space-between"] {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  /* ── Intake-style pages: new claim, claim detail, add photos,
+        staging, import, receipts, processing ───────────────────── */
+  .k-intake-body { padding: 20px 12px 44px; gap: 22px; }
+  .k-intake-section { padding: 18px 14px 20px; }
+  .k-intake-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .k-proc-grid { grid-template-columns: minmax(0, 1fr); }
+  .k-stage-tally { overflow-x: auto; scrollbar-width: none; }
+  .k-stage-actionbar { flex-wrap: wrap; row-gap: 8px; }
+  .k-stage-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; }
+  .k-stageset--wide { grid-column: auto; }
+
+  /* ── Export ─────────────────────────────────────────────────── */
+  .k-export-hd { flex-wrap: wrap; gap: 12px; padding: 16px 12px 14px; }
+  .k-export-grid { grid-template-columns: minmax(0, 1fr); }
+  .k-export-l, .k-export-r { padding: 16px 12px; }
+  .k-export-r { border-left: 0; border-top: 1px solid var(--k-line); }
+
+  /* ── Settings: the sidebar becomes a scrolling row of links ──── */
+  .k-settings-body { grid-template-columns: minmax(0, 1fr); }
+  .k-settings-side {
+    border-right: 0;
+    border-bottom: 1px solid var(--k-line);
+  }
+  .k-settings-main { padding: 18px 12px 32px; }
+  .k-settings-hd { flex-wrap: wrap; gap: 12px; }
+  .k-carrier-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Billing's plan / claims / items strip is an inline three-column grid. */
+  .k-set-card-body:has(> .k-billing-cell) { grid-template-columns: minmax(0, 1fr) !important; }
+  .k-billing-cell { border-right: 0 !important; border-bottom: 1px solid var(--k-line); padding: 16px 14px; }
+  .k-billing-cell:last-child { border-bottom: 0; }
+  /* Any other inline multi-column grid in a settings card collapses. */
+  .k-set-card-body [style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+
+  /* ── Admin console ──────────────────────────────────────────── */
+  .k-adm-body { padding: 18px 12px 44px; gap: 14px; }
+  .k-adm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .k-adm-split { grid-template-columns: minmax(0, 1fr); }
+}

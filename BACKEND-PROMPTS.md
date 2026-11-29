@@ -19,6 +19,336 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 30. A receipt-priced line exports a BLANK Source Link
+
+**Status:** new, 2026-11-28. Owner, looking at an export of 68 Sweetgum: the
+worksheet shows **Receipt** in the Source Link column and the export shows
+nothing.
+
+**The ask:** on the export, print the word **`Receipt`** (plain text, no
+anchor) in the Source Link column for a line with `valuation_basis:
+"receipt"`, in both formats. Nothing else changes.
+
+### Why it is worth changing, given it is working as specified
+
+Per §5e a receipt line has `alternative_sources: []` and **no Source Link** —
+the receipt image is the source. So blank is correct by the letter of the
+contract. It is also the least informative cell on the document.
+
+A receipt is **stronger** provenance than a retail comp: it is what the insured
+actually paid, not what something costs today. On the one document a carrier
+reads, that line currently looks identical to a line with no substantiation at
+all — blank is already what `needs_manual` rows, manual overrides and
+unusable-URL comps print (§ the Source Link note). Receipt-priced lines are
+sorted in with "we have nothing", and they are the opposite.
+
+### ⛔ It does not disturb an XactContents import, and here is why
+
+The owner's condition, and the answer is in the contract rather than an
+assurance from us:
+
+- **The column already carries a WORD, not a URL.** The Source Link cell is
+  "deliberately minimal: the word `Link`, hyperlinked" — a label that
+  sometimes carries an anchor. Writing `Receipt` into it is the same kind of
+  value the cell already holds on most rows, not a new data type.
+- **It is already blank on a large share of rows**, so neither format can be
+  relying on the cell being populated.
+- **It is not an XactContents parity column.** The parity set is `# ·
+  Room/Area · Qty · Description · Make·Model · Unit Cost · Ext. Cost · Sales
+  Tax · RCV + Tax · Age · % Depr. · $ Depr. · ACV` (CLAUDE.md rule 18). Source
+  Link sits outside it, so the importer is not reading it for a value.
+- **Static text keeps rule 2b.** The .xlsx carries computed values only, never
+  a formula; a literal string is exactly what that rule wants.
+
+If any of those is wrong on your side — particularly if the importer is
+stricter about that column than we believe — **do the PDF only.** The PDF is
+read by a person and gets the whole benefit; the .xlsx is machine-ingested and
+is not worth any risk at all to gain a label.
+
+### Plain text, NOT a link to the receipt image
+
+Deliberate. A signed image URL expires, and a dead link on a carrier document
+is worse than no link — the owner's standing position is that stale source
+links are fine because an adjuster re-researches, which only holds while the
+link is understood to be evidence of *where* a price came from rather than a
+promise it still resolves. "Receipt" as plain text makes a claim that stays
+true: this price came from a purchase receipt, which is in the claim.
+
+### Frontend side
+
+Already done and needs nothing: the worksheet renders **Receipt** for
+`valuation_basis === 'receipt'` with no URL, and deliberately suppresses the
+"+ add" chip there so nobody pastes a store search over a price the receipt
+already proves.
+
+---
+
+## 29. A share link for a finished photo PDF, so an adjuster can hand it to another adjuster
+
+**Status:** SENT 2026-11-25. Owner asked for it ("yes, spec it"). The frontend
+will be built once the shapes are confirmed. This is the spec; the owner
+approves the build in your session.
+
+### The case
+
+The background export (bd981ec) works: claim 68's 803 photos built to one
+69.8 MB PDF. The owner then has to **send it to the carrier's adjuster**, and
+there is no way to do that from Kevin:
+- It is far past an email attachment limit (20–25 MB).
+- The job's `download_url` is a private signed link that dies after an hour.
+  Pasting it to another adjuster gives them a dead link by the time they open
+  it.
+- The client-portal share link (`/p/{token}`) has no background build, so its
+  photo download still refuses past 500 photos. It is also the wrong tool: it
+  is a priced, paywalled, grant-scoped page for the insured, not "here is the
+  document I built".
+
+So today the adjuster downloads 70–230 MB, re-uploads it to Google Drive or
+WeTransfer, and sends that link. The server already holds the finished file
+for 7 days, so it should be able to give out a link to it.
+
+### What we are asking for
+
+**1. Mint a link to a finished export job**
+`POST /v1/claims/{id}/export/jobs/{job_id}/link`, no body.
+- Only for `status: "done"` **and** `preview: false`. A preview is "a look
+  before it goes out"; sharing one would send a document the adjuster has not
+  committed to. Otherwise `409` with a code: `not_ready` · `preview` ·
+  `expired`. `404` for a job that is not yours.
+- **One live link per job.** Asking again returns the same link with `200`;
+  the first mint is `201`. Double-click safe, and there is never a pile of
+  live links to the same evidence.
+- Returns `{ url, expires_at, created_at, downloads }`.
+  - `url` is the complete string to paste (the frontend copies it verbatim and
+    builds nothing).
+  - `expires_at` equals the job's `expires_at`: the link dies when the file is
+    deleted, never before and never after.
+  - `downloads` is a count, starting at 0.
+
+**2. Turn it off**
+`DELETE /v1/claims/{id}/export/jobs/{job_id}/link` → `204`. From then on the
+link is dead. Minting again afterwards gives a **new** token; the old one
+never comes back to life.
+
+**3. Show it on the job**
+`GET …/export/jobs/{job_id}` and the list gain
+`share_link: { url, expires_at, created_at, downloads } | null`, so a reload
+shows "Link on · 3 downloads · expires Dec 2" without a second call.
+
+**4. The public side, no account**
+`GET {url}` → **`302`** to a freshly minted, short-lived signed URL (minutes)
+that downloads the PDF under `filename` (`Content-Disposition: attachment`).
+Minting on every hit is what lets a 7-day link outlive the storage URL's
+1-hour signature; it is the same pattern the job poll already uses.
+- Dead, unknown, revoked or expired: **`410`**, indistinguishable from each
+  other, the same rule as `/p/{token}`, so a holder cannot probe which.
+- `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`.
+- Rate-limit per token (a link pasted into a big email thread is fine; a
+  scraper hammering it is not).
+- Increment `downloads` per successful redirect.
+
+**5. The token**
+- At least 128 bits of randomness, **stored hashed**: it is a bearer
+  credential to the insured's photographs.
+- Keep it out of request logs, as `/p/` does.
+- No paywall, no grant and no money gating: the adjuster chose exactly this
+  document and is handing it on. Anything priced belongs to the client portal.
+
+**6. Audit log**
+Write `export_link_created` and `export_link_revoked` events on the claim. The
+audit log is the compliance trail (rule 5), and "who sent the photos out, and
+when" is exactly what it is for. Downloads need a count, not an event per hit.
+
+### Your call (please answer in the reply)
+
+- **Where `url` lives.** A `kevin.co/f/{token}` URL reads better to a carrier
+  than an API host. The portal uses `SHARE_BASE_URL`; if `/f/` should be a
+  Vercel rewrite to the API, say so and the frontend adds the rewrite.
+  Otherwise an API-host URL is fine. The frontend only copies the string.
+- **Inventory-only exports** (.xlsx, PDF without photos) still download
+  synchronously and have no job, so no link. That's fine for now: they are
+  small enough to email. Say if you would rather route them through jobs too.
+
+### What the frontend will build (once the shapes are confirmed)
+
+On the export page, beside **Download PDF** on a finished, non-preview job:
+- **Copy share link**: mints the link (or gets the existing one), copies `url`
+  to the clipboard, and says "Link copied · anyone with it can download this
+  PDF until Dec 2".
+- When a link is on: "Link on · N downloads · expires Dec 2", plus **Copy
+  again** and **Turn off link**.
+- Preview jobs show no link button.
+
+### Out of scope
+
+The client-portal photo download keeps its 500 cap (as bd981ec left it).
+Extending a link past the file's 7 days is also out; export again instead.
+
+---
+
+## 28. A written list that already has prices: import them as the adjuster's price, and search nothing
+
+**Status:** new, 2026-11-23. Owner asked for it. The frontend is built and is
+waiting on this. **One question in it is a billing decision and needs the owner
+in your session** (see "Quota", below).
+
+### The case
+
+An adjuster already has a priced list: their own spreadsheet, a list from
+another tool, or **a Kevin export they added rows to**. Today
+`POST /v1/claims/{id}/items/bulk` takes no price. Each row is either searched
+(spending vendor budget to replace a number the adjuster already has) or comes
+in blank, so the adjuster retypes every price in the worksheet. That costs time
+and adds typos, and it is the main reason the export cannot be round-tripped.
+
+The owner's rule: **a price in the file is the adjuster's price.** The row
+lands exactly as if they had typed it into the worksheet: `valuation_basis:
+"manual"`, no comps, their URL as the Source Link, and **no search.**
+
+### What we are asking for
+
+**1. Two optional fields on `BulkItemRow`**, using the names `override` and
+`PATCH /v1/claim_items/{id}` already use:
+
+```json
+{ "description": "Dining table, walnut, seats 6", "room": "Dining room", "quantity": 1,
+  "age_years": 2, "rcv": 1299.00,
+  "manual_source_url": "https://www.example-store.com/p/seno-dining-table" }
+```
+
+- `rcv`: per-unit, **pre-tax**, the same meaning as `rcv` on override.
+  `> 0`. The frontend never sends `0` or a negative: a Kevin export writes
+  `0.00` for an unpriced line (null → 0.00), so a `0` in a re-imported file
+  means "no price", not "worth nothing". The frontend drops it before it is
+  sent. Please also reject `0` at the boundary (`gt=0`) so nothing else can
+  file a `$0.00` RCV by accident.
+- `manual_source_url`: optional, `http(s)` only, the same validation as the
+  PATCH. Allowed only with `rcv` (a link with no price documents nothing).
+  The frontend sends it only when the cell is a real URL.
+- Both keys are **omitted**, never sent as `null`, when the row has no price.
+  `StrictRequest` forbids unknown fields, so a frontend deployed before this
+  ships 422s **only** when an adjuster maps a price column. That is
+  deliberate: it fails loudly at the preview step, and every unpriced import
+  keeps working as it does today.
+
+**2. A row with `rcv` is never searched, whatever `price` says.** `price` keeps
+its meaning for the rows **without** one (search them, or leave them blank).
+The row lands with:
+- `status: "overridden"` (or whatever a typed price produces today; we
+  render whatever you send). `valuation_basis: "manual"`.
+  `alternative_sources: []`. Source Link = `manual_source_url` when present,
+  blank otherwise.
+- `override_reason`: something like `"Price from imported list"`, so the audit
+  trail says where the number came from and does not read as a hand edit.
+- **The money chain runs server-side as usual:** tax from the claim's rate,
+  depreciation from class and `age_years`. We send only the unit price.
+- **Category inference still runs** (it is free, and it drives depreciation).
+- **Special-limits classes accept it.** Jewelry, Fine Arts, Firearms and Furs
+  are manual-only, and a price from the adjuster's list is exactly the manual
+  valuation they are waiting for.
+
+**3. The blank-row validator exempts rows that carry `rcv`.** A row with a price
+but no description, make or model has nothing to search, but it does not need
+a search. With `price: true` it should be accepted as an adjuster-priced line
+with a blank description (rule 2b: blanks are editable placeholders, never an
+error). The frontend guard mirrors this.
+
+**4. The preview reports them separately.** On `…/items/bulk/preview`:
+- top level: `file_priced: N`, the rows that keep the file's price;
+- `priceable` and `estimated_searches` **exclude** those rows, because the spend
+  quote must stay true;
+- per row: echo `rcv`, and give the row its own `reason`
+  (`"file_priced"`) with `will_price: false`, or add a separate
+  `price_source: "file" | "search" | "none"`, whichever is cleaner. We will
+  read `price_source` when it is present and otherwise fall back to a non-null
+  `rcv`.
+
+The import ack (`202`) gains `file_priced: N` beside `priced`.
+
+**5. The parser: recognise the two columns, and suggest them NARROWLY.**
+`suggested_mapping` is partial by design and this is where that matters most.
+- Suggest `rcv` **only** for `Unit Cost` / `Unit cost` / `Unit price` (our own
+  export's header and the obvious synonyms). **Not** for `Price`, `Cost`,
+  `Price paid`, `Original cost`, `Value` or `Amount`. A homeowner's list often
+  has one of those, and it holds what they paid or what they think the item is
+  worth, not a replacement cost. Pre-mapping it would quietly file the
+  insured's number as RCV. The adjuster can still map any column by hand, and
+  the mapping step warns them when they do.
+- Suggest `manual_source_url` for `Source Link` / `Source` / `URL` / `Link`.
+- **Never suggest `Ext. Cost`, `RCV + Tax` or `ACV`**; those are derived
+  totals, not unit prices.
+
+### Round-tripping a Kevin export (what the owner actually asked for)
+
+The owner's words were *"I can do it to the excel export … do we have a sample
+.xls that I can update and then import to the worksheet so its apples to
+apples."* The export is the natural template. Four things stop it parsing
+cleanly today, and we would like your read on each:
+
+1. **The preamble.** The `.xlsx` opens with title, insured and loss-address rows
+   before the header row. Does `…/items/parse` find the header row, or does it
+   take row 1 as headers?
+2. **The Source Link cell's text is the word `Link`.** The URL is in the
+   hyperlink. The parser needs to return the hyperlink target as the cell
+   value (or `Link` → empty). Otherwise every imported line gets a Source Link
+   of `"Link"`, which the frontend drops because it is not a URL.
+3. **Content Class carries the PCS code**, not the class name. `category` on
+   bulk should accept a PCS code and resolve it to its class. Otherwise a
+   round-tripped line falls back to an inferred class and its depreciation
+   moves.
+4. **The TOTALS row** should come back `likely_heading: true` (or its own flag)
+   so it starts deselected and can never import as a line.
+
+**And the one that costs money: an export lists lines that are ALREADY on the
+claim.** Import appends and never updates. So an adjuster who adds five rows
+to a 57-row export and imports it gets 62 new lines, not five, and 57 of them
+are duplicates. If the preamble names this claim, please flag each parsed row
+whose `#` and description match an existing line as
+`existing_line: <line_number>`. The frontend already starts those rows
+**deselected**, the same way it treats headings: flagged and never dropped,
+because it is the adjuster's file. A row from another claim's export is not
+flagged.
+
+### Quota: owner decision
+
+A file-priced row costs us almost nothing (no search, no merchant link, just
+category inference). Receipt lines already set `quota_charged: false` for the
+same reason. Two options:
+
+- **Not charged** (matches receipts). The risk: a trial account could import an
+  unlimited priced list and use Kevin as a free Excel-to-Xactimate formatter.
+- **Charged like any line** (matches rule 9, which meters *items*). It is
+  simple, but it charges ~$0.75 in credits for a row that cost us nothing.
+
+The frontend does not care which. It shows whatever the preview's
+`would_truncate` / `would_drop` report.
+
+**SHELVED 2026-11-23, owner, after the backend's advice:** imported rows are
+not file-priced. The engine prices every row and supplies its own Source Link.
+Nothing below was built; the uncommitted frontend price-column work stays unshipped.
+
+**DECIDED 2026-11-23, owner: charged like any line.** A file-priced row counts
+toward the allowance (2,000/month on Pro, the 250 lifetime pool on trial), then
+credits, exactly like a searched row. So `quota_charged: true`, and the
+preview's `would_truncate` / `would_drop` must count file-priced rows too.
+
+### What the frontend has done (2026-11-23)
+
+- `rcv` ("Unit cost") and `manual_source_url` ("Source link") are mappable on
+  the import screen, and are sent only when a row has a real value.
+- The review step shows **"Your price"** beside "Will price" and "Needs your
+  price", and the spend line counts searches for the other rows only.
+- Mapping a price column shows a note that those prices are used as-is and
+  tagged Manual.
+- A 422 that names `rcv` or `manual_source_url` (that is, this has not shipped
+  yet) says so in plain words and tells the adjuster to unmap the column.
+- `existing_line`, when it arrives, starts the row deselected.
+- The public homeowner template (`/contents-inventory-template`) does **not**
+  gain a price column. It is written for the insured, and a price column there
+  invites exactly the number section 5 keeps out of RCV.
+
+---
+
 ## 27. Two adjusters on one worksheet — FUTURE, not now
 
 **Status:** PARKED, recorded 2026-10-26 at the owner's request. *"not needed at
