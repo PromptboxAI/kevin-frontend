@@ -305,6 +305,41 @@ gets switched off.
 When a rule changes in CLAUDE.md: add the case here first, watch it fail, then
 change the pattern.
 
+### ⚠️ A widened pattern and its case are ONE commit, on BOTH sides
+
+The near-miss that earned this rule, 2026-11-29. The cases are mirrored into
+the backend's `data/bot_guard_cases.json`, because the guard in the request
+path is Python and two copies of a rule set drift silently. Theirs held 47
+cases to this suite's 48 — which looked like a bookkeeping slip, since the ask
+quoted the wrong number before I counted properly.
+
+It was not. The missing case was RED #5, *"Kevin pulls comps for the item and
+the median sets RCV on the line"*, and it had arrived here together with the
+**widening** of the rule-10 pattern that the design-prototype sweep forced
+(`median sets` / `becomes` / `becoming`). The backend had read this file the
+day before that commit, so their copy kept the narrow "median OF the comps"
+form. **For eight days the backend guard would have published that sentence,
+and both suites were green the whole time**, because the case asserting it
+lived on only one side.
+
+They have since ported the widening and re-diffed all 25 rules mechanically —
+pattern source character for character, flags, `audience`, `answerOnly`, the
+negation hints and both windows, `MONEY`, `APPROVED_MONEY` — and found no
+other difference. So the one the count turned up was the only one.
+
+- Both suites now **assert the counts** (30 RED + 18 CLEAN). A 49th case on
+  either side fails loudly rather than silently, which is the cheapest thing
+  that can notice this class of gap.
+- The agreed fixture is `cases_hash: c9a24dbda4249ec2`. This suite reads that
+  file directly, and asserts the hash, once the backend branch lands.
+- **The rule:** a pattern change and the case that proves it ship together,
+  in both repositories. The case alone leaves the other guard blind; the
+  pattern alone leaves the widening unasserted.
+
+The backend suggested that rule belongs in `CLAUDE.md` beside the domain
+rules. It probably does — but a session does not edit the locked project
+context because another session asked it to, so that one is the owner's call.
+
 `bot-guard-rules.ts` is in `check-domain-rules.py`'s `SKIP_BASENAMES` — every
 line of it is a banned string by construction, exactly why that script already
 skips itself. Its eval set is what keeps it honest.

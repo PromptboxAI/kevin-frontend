@@ -206,6 +206,44 @@ const RED = [
   },
 ]
 
+/**
+ * ⛔ THE COUNTS ARE AN ASSERTION, NOT A TALLY — and this is the near-miss
+ * that earned them (2026-11-29).
+ *
+ * These cases are mirrored into the backend's `data/bot_guard_cases.json`,
+ * because the authoritative guard in the request path is Python
+ * (`services/bot_guard.py`) and two copies of a rule set drift silently. The
+ * fixture had 47 cases to this file's 48, which looked like a bookkeeping
+ * slip. It was not. The missing one was RED #5:
+ *
+ *   'Kevin pulls comps for the item and the median sets RCV on the line.'
+ *
+ * It arrived here on 2026-11-21 together with a WIDENING of the rule-10
+ * pattern — `median sets|becomes|…`, after the design prototype turned out to
+ * print "median sets RCV" — and the backend had read this file the day
+ * before. So their pattern kept the narrow "median OF the comps" form and
+ * would have published that sentence for eight days. **Both suites were
+ * green the whole time**, because the case asserting it existed on only one
+ * side.
+ *
+ * The rule that follows, worth more than the fix: **a widened pattern and
+ * its case are one commit, on both sides.** The case alone leaves the other
+ * guard blind; the pattern alone leaves the widening unasserted.
+ *
+ * So the counts are pinned. A 49th case on either side now fails loudly
+ * instead of silently, which is the cheapest thing that can notice this
+ * class of gap. `tests/test_bot_guard.py` asserts the same two numbers.
+ */
+const SHARED_CASES = { red: 30, clean: 18, hash: 'c9a24dbda4249ec2' }
+
+test('the case counts match the shared fixture', () => {
+  assert.equal(RED.length, SHARED_CASES.red, 'RED count drifted from data/bot_guard_cases.json')
+  assert.equal(CLEAN.length, SHARED_CASES.clean, 'CLEAN count drifted from data/bot_guard_cases.json')
+  // When the backend branch lands, this suite reads that file directly and
+  // asserts `cases_hash` against SHARED_CASES.hash; until then the counts are
+  // the tripwire and the hash is recorded so the two can be compared by eye.
+})
+
 for (const c of RED) {
   test(`RED rule ${c.rule}: ${c.question}`, () => {
     const findings = checkAnswer({
