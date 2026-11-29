@@ -6770,3 +6770,105 @@
       .k-seocta-top { gap: 10px; }
       .k-seocta-top .k-btn { width: 100%; justify-content: center; }
     }
+
+    /* ── Chat panel (k-bot) ─────────────────────────────────────────────
+       The public assistant on the marketing pages, and the read-only one
+       beside a claim. Tokens only: no raw hex, amber stays reserved for
+       special limits (rule 6) and the service tone for the status banner
+       (rule 6b), so the panel is accent + neutrals like the rest of the
+       chrome. Self-contained block with its own breakpoints — it sits last
+       in the cascade and overrides nothing above it. */
+    .k-bot-launch {
+      position: fixed; right: 20px; bottom: 20px; z-index: 60;
+      font-family: var(--k-font-ui); font-size: 13.5px; font-weight: 600;
+      color: var(--k-bg); background: var(--k-accent);
+      border: 1px solid var(--k-accent); border-radius: 999px;
+      padding: 11px 20px; cursor: pointer;
+      box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+    }
+    .k-bot-launch:hover { background: var(--k-accent-2); border-color: var(--k-accent-2); }
+    .k-bot-launch:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; }
+
+    .k-bot {
+      position: fixed; right: 20px; bottom: 76px; z-index: 60;
+      display: flex; flex-direction: column;
+      width: 384px; max-height: min(70vh, 620px);
+      background: var(--k-bg); border: 1px solid var(--k-line); border-radius: 14px;
+      box-shadow: 0 18px 48px rgb(0 0 0 / 22%); overflow: hidden;
+    }
+    .k-bot-hd {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; border-bottom: 1px solid var(--k-line); background: var(--k-bg-2);
+    }
+    .k-bot-ttl { font-family: var(--k-font-ui); font-size: 13px; font-weight: 600; color: var(--k-fg); }
+    .k-bot-x {
+      border: 0; background: none; cursor: pointer; line-height: 1;
+      font-size: 20px; color: var(--k-fg-4); padding: 0 2px;
+    }
+    .k-bot-x:hover { color: var(--k-fg); }
+
+    .k-bot-body {
+      flex: 1; min-height: 160px; overflow-y: auto;
+      padding: 14px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .k-bot-empty, .k-bot-text, .k-bot-you, .k-bot-wait {
+      font-family: var(--k-font-ui); font-size: 13.5px; line-height: 1.55; margin: 0;
+    }
+    .k-bot-empty { color: var(--k-fg-3); }
+    .k-bot-you {
+      align-self: flex-end; max-width: 86%;
+      background: var(--k-bg-3); color: var(--k-fg);
+      border-radius: 12px 12px 2px 12px; padding: 9px 12px;
+    }
+    .k-bot-says { color: var(--k-fg); max-width: 100%; }
+    .k-bot-text { white-space: pre-wrap; }
+    .k-bot-wait { color: var(--k-fg-4); font-style: italic; }
+
+    /* A dead end is not an error, so it is not red: a quiet panel that says
+       what it cannot answer and points somewhere useful. */
+    .k-bot-dead {
+      display: flex; flex-direction: column; gap: 3px;
+      background: var(--k-bg-2); border: 1px solid var(--k-line);
+      border-radius: 10px; padding: 11px 12px;
+    }
+    .k-bot-dead-h { font-family: var(--k-font-ui); font-size: 13px; color: var(--k-fg); }
+    .k-bot-dead-b { font-family: var(--k-font-ui); font-size: 12.5px; line-height: 1.5; color: var(--k-fg-3); }
+
+    .k-bot-src { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    .k-bot-src a {
+      display: inline-block; font-family: var(--k-font-ui); font-size: 11.5px;
+      color: var(--k-accent); text-decoration: none;
+      background: var(--k-accent-soft); border-radius: 999px; padding: 3px 9px;
+    }
+    .k-bot-src a:hover { text-decoration: underline; }
+
+    .k-bot-foot { border-top: 1px solid var(--k-line); padding: 10px 12px 12px; background: var(--k-bg); }
+    .k-bot-check { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; }
+    .k-bot-check-l { font-family: var(--k-font-ui); font-size: 12px; color: var(--k-fg-3); }
+    .k-bot-check-e { font-family: var(--k-font-mono); font-size: 11px; color: var(--k-danger); }
+    .k-bot-turnstile { display: flex; justify-content: flex-start; }
+
+    .k-bot-ask { display: flex; gap: 8px; align-items: flex-end; }
+    .k-bot-in {
+      flex: 1; resize: none; font-family: var(--k-font-ui); font-size: 13.5px; line-height: 1.45;
+      color: var(--k-fg); background: var(--k-bg-2);
+      border: 1px solid var(--k-line); border-radius: 9px; padding: 8px 10px;
+    }
+    .k-bot-in:focus { outline: none; border-color: var(--k-accent); }
+    .k-bot-send {
+      font-family: var(--k-font-ui); font-size: 13px; font-weight: 600;
+      color: var(--k-bg); background: var(--k-accent);
+      border: 1px solid var(--k-accent); border-radius: 9px; padding: 9px 15px; cursor: pointer;
+    }
+    .k-bot-send:disabled { opacity: 0.45; cursor: default; }
+    .k-bot-fine { font-family: var(--k-font-ui); font-size: 11px; color: var(--k-fg-4); margin: 8px 0 0; }
+
+    /* On a phone the panel is a sheet, not a floating card: 384px of overlay
+       on a 375px screen is a modal pretending to be a widget. */
+    @media (max-width: 520px) {
+      .k-bot {
+        right: 0; left: 0; bottom: 0; width: auto;
+        max-height: 82vh; border-radius: 14px 14px 0 0; border-bottom: 0;
+      }
+      .k-bot-launch { right: 14px; bottom: 14px; }
+    }

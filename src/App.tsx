@@ -1,7 +1,10 @@
 import { Suspense } from 'react'
-import { Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import RequireAuth from './components/RequireAuth'
 import ScrollToTop from './components/ScrollToTop'
+import { BotPanel } from './components/BotPanel'
+import { showsBotPanel } from './lib/bot-ui-rules'
+import { SEO_PAGES } from './content/seo-pages'
 import { AuthProvider } from './lib/auth'
 import RootRoute from './components/RootRoute'
 import PricingPage from './pages/PricingPage'
@@ -576,7 +579,32 @@ export default function App() {
 
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      <PublicBot />
     </AuthProvider>
     </Suspense>
   )
+}
+
+/**
+ * The website assistant, on the public pages only.
+ *
+ * Mounted here rather than per page because the routes are flat: there is no
+ * marketing layout to hang it off, and adding it to sixty page components is
+ * sixty chances to forget one.
+ *
+ * Which routes count is decided by `showsBotPanel` from the site's own route
+ * table, the same source the corpus harvests from — so a marketing page added
+ * tomorrow gets the panel without anyone editing this file. The signed-in app
+ * and the client portal are simply not in that table; the auth forms, /status
+ * and the demo claim are in it and excluded on purpose (see the rule).
+ *
+ * The ADJUSTER panel is the same component with `audience="adjuster"` and the
+ * claim id; it mounts inside the worksheet, not here. See CHATBOT-PLAN.md §8.
+ */
+const PUBLIC_ROUTES = Object.keys(SEO_PAGES)
+
+function PublicBot() {
+  const { pathname } = useLocation()
+  if (!showsBotPanel(pathname, PUBLIC_ROUTES)) return null
+  return <BotPanel audience="public" />
 }

@@ -327,11 +327,16 @@ So 1,000 visitor questions a day is about **$1/day** — against the photo demo'
 $0.03 a drop, the website bot is nearly free per question, and the exposure is
 volume, not unit cost. Three things keep the bill shaped:
 
-- **Prompt caching on the system prompt + corpus prefix.** Stable content
-  first, the visitor's question last, so every request after the first reads the
-  prefix from cache. Verify with `usage.cache_read_input_tokens`; if it is zero
-  across repeated questions something volatile (a timestamp, a session id) has
-  been written into the prefix.
+- **Prompt caching on the system prompt.** ~~and the corpus prefix~~ —
+  **corrected by the backend, 2026-11-20: there is no corpus prefix to
+  cache.** 563 passages is far too large to send, and the four that are
+  retrieved change with every question, so the only genuinely stable prefix is
+  the system prompt. Caching is set up and instrumented on their side (one
+  greppable warning when a warm cache goes cold). Verify with
+  `usage.cache_read_input_tokens`; zero across repeated questions means
+  something volatile — a timestamp, a session id — has been written into the
+  prefix. What actually keeps the bill down is Haiku at effort `low`, the
+  off-topic floor, and the canned answers below.
 - **Canned answers cost nothing.** The home-page demo answers its presets from
   cache at zero cost; the bot should do the same for the handful of questions
   that are 80% of traffic (what does it cost, what does it export, is there a
@@ -439,23 +444,67 @@ generated and billed, and a direct POST skips it entirely.
 
 ---
 
-## 8. What the frontend still owes (not built)
+## 8. The panels — the visitor one is BUILT
 
-Deliberately not built yet, because a chat panel with no route behind it is a
-dead end, and CLAUDE.md's no-dead-ends rule says an undocumented static control
-is a bug rather than a design choice:
+Built 2026-11-29, once the backend settled the route shapes (§7). Everything
+here was deliberately held until then, because a chat panel with no route
+behind it is a dead end and CLAUDE.md treats an undocumented static control as
+a bug.
 
-- The visitor panel (launcher, transcript, composer, Turnstile step, streamed
-  answer, sources list, blocked state) in `k-` classes from `kevin.css` — new
-  tokens only if the owner approves them, amber stays reserved for special
-  limits and the service tone for the status banner.
-- The adjuster panel, docked beside the worksheet the way the item drawer is
-  (the 440px column of `.k-grid-dock`, not a width on the panel).
-- `INTERACTIONS.md` entries for every control in both.
-- `src/lib/bot.ts` — the API client, mirroring `src/lib/api.ts`.
+**Done:**
 
-When the route exists this is a day's work against a real endpoint, and the
-guard, corpus and eval set are already standing.
+- `src/components/BotPanel.tsx` — one component, both bots. Launcher,
+  transcript, composer (Enter sends, Shift+Enter newlines), the Turnstile
+  step, dead-end panels, source chips, Escape to close.
+- `src/components/TurnstileBox.tsx` — the human check, with the scar tissue
+  from the photo demo's copy carried over in comments.
+- `src/lib/bot.ts` — the client. `askBot` is the default path; `streamBot`
+  is written and tested but not yet called (see below).
+- `src/lib/bot-ui-rules.ts` + `scripts/test-bot-ui.mjs` — 25 cases over the
+  parts that break quietly: the four dead ends, the SSE frame parser, the
+  reducer that discards retracted text, and which routes get a launcher.
+- `kevin.css` — a self-contained `k-bot-*` block. Tokens only; amber stays
+  reserved for special limits and the service tone for the status banner, so
+  the panel is accent plus neutrals. A sheet rather than a floating card
+  below 520px, since 384px of overlay on a 375px screen is a modal pretending
+  to be a widget.
+- `INTERACTIONS.md` — a "Chat panel" section, control by control.
+
+**Verified by running it**, not by reading it: the launcher renders on
+`/pricing`, the panel opens, a question posts, and with no backend reachable
+it lands on the *"The assistant is offline"* dead end rather than a crash or a
+stack trace. At 375px the panel is a full-width sheet with no horizontal
+overflow. That run also found a real bug — see below.
+
+**Still to do:**
+
+- **Mount the adjuster panel.** Same component, `audience="adjuster"` plus the
+  claim id, docked beside the grid the way the item drawer is (the 440px
+  column of `.k-grid-dock`, not a width on the panel). One import and one line
+  in `WorksheetPage.tsx` — left alone for now because that file is the
+  core-product session's and gained 338 lines while this was being built.
+- **Turn streaming on.** `streamBot` is tested against the frame format, but
+  the panel calls the non-streaming path until the route is live and the event
+  names can be checked against it. Building elaborately on an unverified
+  contract is how you get a panel that works perfectly against an imaginary
+  server.
+- **Fold the two Turnstile copies into one.** `PhotoDropDemo.tsx` still has
+  its own; refactoring a live lead-gen surface that cannot be verified from
+  here without a real site key was the wrong risk to take in the same change.
+
+### The bug the browser found that the tests did not
+
+With no `VITE_TURNSTILE_SITE_KEY`, the widget cannot draw — and the composer
+gated on its token, so **the Ask button was disabled for ever with nothing on
+screen to explain why**. A panel that invites a question and refuses every one.
+
+Fixed by never gating on a check the client cannot perform: `needsHumanCheck`
+now takes whether a site key exists. Letting the question through is not a
+hole, because the *server* is the real gate and fails closed (DROP-DEMO-PLAN
+D3: no secret, no demo), so a missing key becomes an honest dead end from the
+route instead of a UI that has quietly stopped working. There is a test for it
+now, but no unit test was ever going to find it — it needed a dev build with
+no key and someone clicking the button.
 
 ---
 
@@ -490,6 +539,14 @@ Still open:
 | `src/lib/bot-corpus-rules.ts` | docs → passages, prerendered HTML → passages, scoring, retrieval, the context block |
 | `scripts/build-bot-corpus.mjs` | generates `public/bot-corpus.json` from the docs data + `dist/`; dedupes; **fails on a rule breach**; `--check` gates CI; `CORPUS_REVIEWED` holds the judged hits |
 | `scripts/test-bot-guard.mjs` | the eval set — 63 cases (`npm run test:bot`) |
+| `src/components/BotPanel.tsx` | the panel, both audiences |
+| `src/components/TurnstileBox.tsx` | the human check |
+| `src/lib/bot.ts` | the client: `askBot`, `streamBot`, the session id |
+| `src/lib/bot-ui-rules.ts` | dead ends, SSE parsing, the retraction reducer, which routes get a launcher |
+| `scripts/test-bot-ui.mjs` | 25 cases (`npm run test:bot-ui`) |
+| `src/styles/kevin.css` | the `k-bot-*` block, tokens only |
+| `src/App.tsx` | mounts the public panel, route-gated |
+| `design/INTERACTIONS.md` | the "Chat panel" section |
 | `public/bot-corpus.json` | generated · schema 2 · 563 passages (174 docs + 389 page) |
 | `design/check-domain-rules.py` | `bot-guard-rules.ts` in `SKIP_BASENAMES`; a rule-10 pattern for "a live listing"; the rule-10 method pattern widened to the verb forms; `negated()` widened to any wrapped line |
 | `src/pages/CompareEnservioPage.tsx` | the rule-10 fix: "a live listing" → "a retail listing", prose and FAQ data |

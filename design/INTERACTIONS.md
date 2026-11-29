@@ -676,3 +676,32 @@ are one set — change one and change all three.**
 **Holdback zip structure (locked):** the "Worksheet + receipts" .zip contains the request document plus each receipt as a SEPARATE original file (receipt_<row>.pdf) — receipts are never merged/flattened into one PDF. The PDF\u2019s row-numbered appendix is the index that ties files to lines.
 
 **79 Client-portal-paywall (GET /p/{token}, done-for-you customers):** server sends ~10% preview rows (picked across rooms) in FULL detail + counts/totals only for the rest — locked line detail is never in the payload (blur is decorative, devtools-safe). Totals + identity block always visible; every figure labeled adjuster-estimate. **Unlock** → Stripe hosted checkout; access released on the payment WEBHOOK, never the browser return URL. Paid state adds .xlsx / PDF / photos downloads (gated by `allow_download`/`released_at`). `unlock_price` is PER-CLAIM: set at mint (share Link tab price input; null = no paywall), stored on the share record, read verbatim by the portal — never hardcoded. Unlocked state stays READ-ONLY: all lines + .xlsx/PDF/photos downloads, no worksheet editing (changes go through the done-for-you service; client edits would break the prepared document\u2019s defensibility). Unlock buttons open a checkout interstitial → production redirects to the Stripe Checkout session (`POST /p/{token}/checkout`); no card fields on our page; unlock releases on the payment webhook. Prototype: the interstitial\u2019s Pay button toggles the paid state locally.
+
+## Chat panel (`src/components/BotPanel.tsx`)
+
+Two bots, one component. `audience="public"` is the website assistant on the
+marketing pages; `audience="adjuster"` is the read-only one beside a claim.
+Design and decisions: `CHATBOT-PLAN.md`. Contract: `BACKEND-ASKS.md` §41 and
+the backend's `BOT-PLAN.md`.
+
+**Where it appears** is decided by `showsBotPanel()` from the site's own route
+table (`Object.keys(SEO_PAGES)`), not a list in a component — a marketing page
+added tomorrow gets the panel for free. Excluded on purpose: the auth forms
+(a launcher over a sign-in field is noise), `/status` (the service banner owns
+that answer, rule 6b), and `/sample` + `/claims/sample` (a priced inventory on
+screen, and the website bot may never quote a price for an item).
+
+| Page | Control | State | Production behavior |
+|---|---|---|---|
+| Marketing (all public routes) | **Ask about Kevin** launcher | ✅ wired | Opens the panel. Renders nothing at all when `VITE_API_BASE_URL` is unset — a launcher that answers nothing is worse than no launcher. Server-side `BOT_ENABLED=false` arrives as the `unavailable` dead end instead |
+| Chat panel | **Ask** / Enter | ✅ wired | `POST /v1/bot/ask` with `{question, history, turnstile_token?, session_id?}`. Shift+Enter is a newline. Disabled until the human check clears on the first question |
+| Chat panel | Turnstile widget | ✅ wired | Once per SESSION, not per question: Cloudflare caches a solve per widget, so per-question would re-mount the challenge every turn. The widget is remounted by `key` after each send because a token is single-use. A 403 drops the stored session id so the next question asks for a fresh check |
+| Chat panel | Dead-end panel | ✅ wired | Four reasons (`no_match · guard · refusal · unavailable`), four pieces of copy, none of which reads as an error — the discipline the photo demo set with `not_priced`. **A blocked answer never says why**: the guard's findings name what rule 10 keeps internal |
+| Chat panel | Source chips | ✅ wired | `sources[]` from the server, deduped and capped at four by `visibleSources()`. `kind: docs` links to the article anchor, `page` to the route, `row` to `/claims/:id/worksheet?row=N`. Row ids are server-derived; a line the model invented matches nothing and never arrives |
+| Chat panel | Streaming | 🔌 | `streamBot()` is written and tested (SSE over POST — `EventSource` is GET-only) but the panel calls the non-streaming path until the route is live and the event names are verified against it. `event: blocked` means **discard what was rendered**, which `applyFrame` does. `BOT_STREAM=false` server-side declines streaming entirely |
+| Worksheet (05) | Adjuster panel | 🔌 | Same component, `audience="adjuster"` + `claimId`, docked beside the grid like the item drawer (the 440px column of `.k-grid-dock`, not a width on the panel). Not mounted yet — `WorksheetPage.tsx` is the core-product session's and was moving while this was built. One import and one line when it settles |
+
+**Never add**: a "clear chat" that also clears the session id (it is the
+Turnstile proof, and clearing it re-challenges a visitor mid-conversation), a
+retry button on a `guard` dead end (the answer was withheld on purpose), or a
+transcript export (nothing here is a record of anything — the audit log is).
