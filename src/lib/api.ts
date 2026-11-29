@@ -321,6 +321,13 @@ export type ExportLink = {
   expires_at: string
   created_at: string
   downloads: number
+  /**
+   * POST only (never on the job GET/list): the signed-in adjuster's own
+   * address when a NEW link (201) was emailed to them to forward; null when
+   * nothing was sent -- an existing link (200), no email on the account, or
+   * a failed send. The link works either way.
+   */
+  emailed_to?: string | null
 }
 
 const linkPath = (claimId: string, jobId: string) =>

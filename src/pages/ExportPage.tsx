@@ -841,6 +841,7 @@ function ShareLinkControls({
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [manualUrl, setManualUrl] = useState<string | null>(null)
+  const [emailedTo, setEmailedTo] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const link = job.share_link ?? null
 
@@ -850,7 +851,11 @@ function ShareLinkControls({
     setCopied(false)
     try {
       const minted = link ?? (await createExportLink(claimId, job.job_id))
-      if (!link) onChanged()
+      if (!link) {
+        // Only a NEW link is emailed; an existing one answers emailed_to: null.
+        if (minted.emailed_to) setEmailedTo(minted.emailed_to)
+        onChanged()
+      }
       try {
         /*
          * RACED AGAINST A TIMEOUT. Measured on kevin.co 2026-11-27: after the
@@ -900,6 +905,7 @@ function ShareLinkControls({
       await deleteExportLink(claimId, job.job_id)
       setCopied(false)
       setManualUrl(null)
+      setEmailedTo(null)
       onChanged()
     } catch {
       setErr('Could not turn the link off. Try again.')
@@ -928,6 +934,7 @@ function ShareLinkControls({
       ) : copied ? (
         <span style={muted}>Link copied</span>
       ) : null}
+      {emailedTo ? <span style={muted}>Also emailed to {emailedTo}</span> : null}
       {manualUrl ? (
         <input
           className="k-insp-input"
