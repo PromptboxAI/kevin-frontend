@@ -566,6 +566,45 @@ export default function WorksheetPage() {
     })
   }
 
+  /**
+   * After a write, ASK THE SERVER WHAT THE ROW IS NOW.
+   *
+   * ⛔ THE RULE THIS REPLACES was "copy the fields the response mentions",
+   * and it failed three times in three days — each looking like a different
+   * bug, all of them the same mistake: guessing which fields moved.
+   *
+   *   - The amber coverage-cap tint survived a class change, because
+   *     `special_limits` is derived from the class and is not in `applied`.
+   *   - A line labelled "Garage" was not IN Garage, because typing a
+   *     Room/Area now creates the room and sets `room_id` server-side, and
+   *     that is not in `applied` either.
+   *   - A reclassified collectible was shaded amber on item 9553, from the
+   *     same family of guesswork one layer down.
+   *
+   * A write can change more than it was asked to: the engine recomputes a
+   * rate, re-evaluates `manual_reason`, files a room, clears a flag. The
+   * response carries SOME of that. Rather than enumerate which — a list that
+   * is wrong the moment the backend adds a field — this re-reads the row and
+   * lets every value the server returns win.
+   *
+   * Merged over the cached row, not swapped for it: a merge cannot drop a
+   * field the detail endpoint happens not to return, and the server still
+   * wins on everything it does.
+   *
+   * Cost is ONE small GET per edit — a row, never the claim. It runs AFTER
+   * the optimistic splice, so the cell still answers instantly and this only
+   * corrects what the response could not say. Failure is not fatal: the
+   * splice stands and the next full read settles it.
+   */
+  const rereadRow = (id: number) => {
+    void api
+      .get<ClaimItem>(`/v1/claim_items/${id}`)
+      .then((fresh) => patchRowInCache(id, fresh))
+      .catch(() => {
+        /* The write landed; only our copy of it is behind. */
+      })
+  }
+
   const patchRowInCache = (id: number, patch: Partial<ClaimItem>) => {
     queryClient.setQueryData<InfiniteData<ClaimItemListResponse>>(
       ['claim-items', claimId, status],
@@ -613,7 +652,7 @@ export default function WorksheetPage() {
       markPending(id, null)
       setNotice(error instanceof Error ? error.message : 'That edit was rejected.')
     },
-    onSuccess: (data, { id, body }) => {
+    onSuccess: (data, { id }) => {
       markPending(id, null)
       /**
        * ONE round trip. `applied` carries the stored fields (class, rate,
@@ -625,38 +664,10 @@ export default function WorksheetPage() {
       patchRowInCache(id, { ...data.applied, ...moneyFrom(data) })
       applyTotals(data.claim_totals)
 
-      /*
-       * ⛔ EXCEPT `special_limits`, ON A CLASS CHANGE.
-       *
-       * The amber coverage-cap tint is a property of the CLASS, derived
-       * server-side (Jewelry, Firearms, Fine Arts, Furs, collectible coins).
-       * `applied` does not carry it, and a splice only writes the keys it is
-       * given -- so reclassifying a row OUT of Jewelry left the stale `true`
-       * in the cache and the row stayed amber with a sporting-goods class on
-       * it. Reported on claim 68, line 0794: FORZA tackle rings read as
-       * jewellery, reclassified, still shaded.
-       *
-       * The flag is NOT recomputed here. Rule 20: the frontend never derives
-       * `special_limits` from a category -- that is exactly the bug that
-       * shaded a reclassified collectible belt on item 9553. The class
-       * changed, so the flag is UNKNOWN, and the only honest source is the
-       * server. One extra GET on a class change, which is not a hot path.
-       */
-      if ('category' in body) {
-        void api
-          .get<ClaimItem>(`/v1/claim_items/${id}`)
-          .then((fresh) =>
-            patchRowInCache(id, {
-              special_limits: fresh.special_limits,
-              category: fresh.category,
-              manual_reason: fresh.manual_reason,
-            }),
-          )
-          .catch(() => {
-            /* The splice above still stands; the tint corrects on the next
-               full read rather than being guessed at here. */
-          })
-      }
+      /* An override routes through the engine, so the row can come back
+         with a rate, a basis, a manual_reason or a coverage-cap flag that
+         `applied` never mentioned. Not enumerated — re-read. */
+      rereadRow(id)
     },
   })
 
@@ -667,39 +678,15 @@ export default function WorksheetPage() {
     onSuccess: (result, { id, body }) => {
       patchRowInCache(id, { ...(result.applied as Partial<ClaimItem>), ...moneyFrom(result) })
       applyTotals(result.claim_totals)
-      /* Typing a Room/Area the claim has no room for CREATES that room
-         server-side (backend 60e6ca9: the text and the room are one thing).
-         Without this re-read "File in room…" kept the old list until a reload,
-         so a room the adjuster had just typed was missing from it. */
+      /* The row itself: a Room/Area write also files the line and may
+         restore the room's own casing, and none of that is in `applied`. */
+      rereadRow(id)
+      /* And the rooms LIST, which the row re-read cannot cover: typing a
+         Room/Area the claim has no room for CREATES that room server-side
+         (backend 60e6ca9 — the text and the room are one thing), so "File in
+         room…" kept the old list until a reload. */
       if ('room_area' in body) {
         void queryClient.invalidateQueries({ queryKey: ['rooms', claimId] })
-        /*
-         * ⛔ AND THE ROW'S OWN `room_id`, WHICH THE SERVER JUST SET.
-         *
-         * Since 2026-11-23 `room_area` and `room_id` are one thing: writing
-         * the text finds the claim's room by name — trimmed, spaces
-         * collapsed, case-insensitive — or creates it, sets `room_id`, and
-         * rewrites the text to the room's stored casing ("kitchen " →
-         * "Kitchen"). Blank text clears the id.
-         *
-         * So the row changed in ways this splice cannot know. Refreshing the
-         * rooms LIST fixed the dropdown and the counts, but the row itself
-         * kept `room_id: null` in cache, so filtering by that room still
-         * hid it. Same shape as the `special_limits` tint: a server-derived
-         * field that `applied` does not carry.
-         *
-         * Re-read rather than computed — the contract says in as many words
-         * to read `room_area` back from the server and not keep our own
-         * copy, because the casing it stores may not be the casing typed.
-         */
-        void api
-          .get<ClaimItem>(`/v1/claim_items/${id}`)
-          .then((fresh) =>
-            patchRowInCache(id, { room_id: fresh.room_id, room_area: fresh.room_area }),
-          )
-          .catch(() => {
-            /* The write landed; the row corrects on the next full read. */
-          })
       }
     },
     onError: (error) =>
