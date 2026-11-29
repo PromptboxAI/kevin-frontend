@@ -112,6 +112,24 @@ export function deadEndCopy(audience: BotAudience, reason: BotReason): DeadEnd {
   return DEAD_ENDS[audience][reason] ?? DEAD_ENDS[audience].unavailable
 }
 
+/**
+ * The dead end for an answer that came back, preferring the SERVER's wording
+ * for the body when it sent one.
+ *
+ * Both sides carry a blocked message, and the server's is the one in the
+ * request path — so when it supplies one, it wins, and the two guards cannot
+ * tell a visitor two different things. The heading stays local because it is
+ * voice rather than policy, and because the server sends one sentence.
+ */
+export function deadEndFor(
+  audience: BotAudience,
+  answer: Pick<BotAnswer, 'answer' | 'blocked' | 'reason'>,
+): DeadEnd {
+  const local = deadEndCopy(audience, answer.blocked ? 'guard' : answer.reason)
+  const fromServer = answer.answer.trim()
+  return fromServer ? { head: local.head, body: fromServer } : local
+}
+
 /** True when the answer may be rendered as prose rather than as a dead end. */
 export function hasAnswer(a: Pick<BotAnswer, 'answer' | 'blocked' | 'reason'>): boolean {
   return !a.blocked && !a.reason && a.answer.trim().length > 0
@@ -244,8 +262,23 @@ export function applyFrame(state: StreamState, frame: SseFrame): StreamState {
     case 'delta':
       return { ...state, text: state.text + frame.data }
 
-    case 'blocked':
-      return { ...state, text: '', blocked: true, reason: 'guard', done: true }
+    // ⛔ The one frame that bites if it is wrong (backend, 2026-11-29). The
+    // text already rendered is DISCARDED, and the event carries the message
+    // to show in its place — the server's own wording, so the two guards do
+    // not disagree about what a withheld answer says. No payload falls back
+    // to the local copy in `deadEndCopy`.
+    case 'blocked': {
+      const meta = safeJson(frame.data)
+      const message = typeof meta?.answer === 'string' ? meta.answer : ''
+      return { ...state, text: message, blocked: true, reason: 'guard', done: true }
+    }
+
+    // Progress only ("queued", "thinking"). Named explicitly rather than
+    // left to the default so the next reader can see it is ignored ON
+    // PURPOSE: appending a stage to the transcript would write the word
+    // "thinking" into the middle of the answer.
+    case 'stage':
+      return state
 
     case 'error':
       return { ...state, text: '', reason: 'unavailable', done: true }

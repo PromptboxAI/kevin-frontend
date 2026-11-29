@@ -3,7 +3,7 @@ import { TurnstileBox } from './TurnstileBox'
 import { TURNSTILE_SITE_KEY } from '../lib/env'
 import { askBot, isBotConfigured, readSessionId } from '../lib/bot'
 import {
-  deadEndCopy,
+  deadEndFor,
   hasAnswer,
   needsHumanCheck,
   sourceHref,
@@ -139,7 +139,10 @@ export function BotPanel({
       ...prev,
       hasAnswer(answer)
         ? { kind: 'answer', answer }
-        : { kind: 'dead-end', ...deadEndCopy(audience, answer.blocked ? 'guard' : answer.reason) },
+        : // `deadEndFor`, not `deadEndCopy`: when the server sent its own
+          // wording for a withheld answer, that is the one the visitor sees,
+          // so the two guards never say two different things.
+          { kind: 'dead-end', ...deadEndFor(audience, answer) },
     ])
   }
 

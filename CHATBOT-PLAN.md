@@ -518,11 +518,14 @@ overflow. That run also found a real bug — see below.
   column of `.k-grid-dock`, not a width on the panel). One import and one line
   in `WorksheetPage.tsx` — left alone for now because that file is the
   core-product session's and gained 338 lines while this was being built.
-- **Turn streaming on.** `streamBot` is tested against the frame format, but
-  the panel calls the non-streaming path until the route is live and the event
-  names can be checked against it. Building elaborately on an unverified
-  contract is how you get a panel that works perfectly against an imaginary
-  server.
+- **Turn streaming on.** The frames are now known — `stage` · `delta` ·
+  `done` · `blocked` (backend, 2026-11-29) — and `applyFrame` matches them
+  with a test each, including the one that bites: `blocked` discards what was
+  rendered and shows that frame's own `answer`, so the server wording wins
+  over the local copy. The panel still calls the non-streaming path until it
+  can run against the live route; building elaborately on a contract nothing
+  has exercised is how you get a panel that works perfectly against an
+  imaginary server.
 - **Fold the two Turnstile copies into one.** `PhotoDropDemo.tsx` still has
   its own; refactoring a live lead-gen surface that cannot be verified from
   here without a real site key was the wrong risk to take in the same change.

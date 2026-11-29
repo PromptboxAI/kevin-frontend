@@ -17,6 +17,7 @@ import {
   MAX_HISTORY_TURNS,
   applyFrame,
   deadEndCopy,
+  deadEndFor,
   hasAnswer,
   needsHumanCheck,
   parseSse,
@@ -164,6 +165,42 @@ test('blocked throws away what was already rendered', () => {
   assert.equal(state.blocked, true)
   assert.equal(state.reason, 'guard')
   assert.equal(state.done, true)
+})
+
+test("blocked shows the server's own message in place of the retracted text", () => {
+  // The frame names are the route's (backend, 2026-11-29): stage · delta ·
+  // done · blocked. `blocked` carries the wording to show, so the two guards
+  // cannot tell a visitor two different things.
+  const state = fold([
+    { event: 'delta', data: 'Past the allowance it is $0.20 an item' },
+    { event: 'blocked', data: JSON.stringify({ answer: 'Better answered by a person.' }) },
+  ])
+  assert.equal(state.text, 'Better answered by a person.')
+  assert.equal(state.blocked, true)
+  assert.equal(hasAnswer(streamToAnswer(state)), false, 'a blocked answer is never rendered as prose')
+})
+
+test('a stage frame is progress, not transcript', () => {
+  // Appending it would write "thinking" into the middle of the answer.
+  const state = fold([
+    { event: 'stage', data: JSON.stringify({ stage: 'queued' }) },
+    { event: 'delta', data: 'Pro is $249 a month.' },
+    { event: 'stage', data: JSON.stringify({ stage: 'thinking' }) },
+  ])
+  assert.equal(state.text, 'Pro is $249 a month.')
+})
+
+test('the dead end prefers the server wording, and falls back to ours', () => {
+  const fromServer = deadEndFor('public', {
+    answer: 'Better answered by a person.',
+    blocked: true,
+    reason: null,
+  })
+  assert.equal(fromServer.body, 'Better answered by a person.')
+  assert.ok(fromServer.head.length > 0, 'the heading stays local — it is voice, not policy')
+
+  const local = deadEndFor('public', { answer: '', blocked: true, reason: null })
+  assert.equal(local.body, deadEndCopy('public', 'guard').body)
 })
 
 test('done carries the sources and the session id', () => {
