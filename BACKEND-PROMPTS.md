@@ -19,6 +19,65 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 32. No way to abandon an upload once it is in staging
+
+**Status:** new, 2026-12-02. Owner, after putting a zip of Amazon order
+screenshots through **Add photos** when they belonged in **Add receipts**:
+*"its currently grouping and there is no way for me to cancel. we probably
+should have a cancel option on each section."*
+
+### What can be stopped today, and what cannot
+
+| Stage | Can the adjuster stop it? |
+|---|---|
+| Uploading | **Yes** — "Stop & clear" empties the queue; photos already sent stay |
+| Extracting | No |
+| Grouping | No — and the queue RETRIES a killed job, so even a crash does not end it |
+| Processing | No |
+| The session as a whole | **No. There is no discard anywhere.** |
+
+`POST …/staging/reset` exists but is not this: it clears the groups and
+un-clusters the photos, leaving them in the session. It is "start the review
+over", not "I uploaded the wrong thing". It is also not wired into the UI —
+the button labelled "Reset to proposed sets" just re-runs `…/cluster`.
+
+### The ask
+
+**`DELETE /v1/claims/{id}/staging`** — abandon the current session: drop its
+photos and its groups, leave the claim's processed sessions untouched. `409`
+once the session is `processed`, because by then the photos back line items.
+
+### Why this is not a rule 22 violation
+
+Rule 22 says evidence is **excluded from the worksheet, never deleted** — and
+that is right for a photograph of the loss. This is the other case: files that
+were never evidence of anything, put through the wrong door. Forty order
+screenshots are not an insured's property; they are clutter the adjuster can
+see is clutter. Rule 15 already says it is the customer's data and a whole
+claim can be permanently deleted, so a mis-uploaded batch certainly can be.
+
+Guard it the way delete is guarded elsewhere: only before `processed`, with
+the count stated, and no silent path to it.
+
+### What makes this urgent-ish rather than cosmetic
+
+Nothing is charged — clustering is pre-Vision, and quota is spent at Process
+per item produced, so an abandoned session costs no money and (rule 22e) does
+not inflate the claim's photo or item counts. **But it does consume storage**
+(rule 19, the standing cost), and more to the point the adjuster is left
+watching a job they know is wrong finish, with the only exit being "never
+press the button". That is a bad place to leave someone.
+
+### Not asked for: cancelling PROCESSING
+
+Deliberately out of scope. Once Vision runs, the money is spent — the quota
+counter is append-only and records items PRODUCED, not items kept (rule 9c).
+A "cancel" there would stop the work without refunding anything, which is a
+worse promise than no button. If it is ever wanted it should read "stop
+starting new ones", not "cancel".
+
+---
+
 ## 31. A second .xlsx layout: the XactContents Import Template
 
 **Status:** new, 2026-12-02. Owner's request, with the template file in the
