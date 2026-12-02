@@ -99,6 +99,28 @@ Header block to fill, all of which the claim already holds:
 A second sheet, `PrefilledInformation`, carries the States/Provs list and fraud
 language. Leave it untouched — it is the source for the State/Prov dropdown.
 
+### A Source Link in column K — wanted, but NOT verified
+
+The owner wants our Source Link added as an 11th column so the provenance
+survives the trip. Reasonable, and **unverified**: Xactware documents nothing
+about whether the importer tolerates a column outside its template, and no
+third-party source says either. Searched 2026-12-02; the question is simply
+not answered in public.
+
+Both likely outcomes are harmless — a header-matched importer ignores an
+unknown header, a positional one reads A..J and stops — but "probably
+harmless" is not good enough on the file a carrier ingests, and a failed
+import lands on the adjuster, not on us.
+
+**So: build A..J as the default.** Column K behind an explicit opt-in, and not
+the default until someone with a Xactimate licence imports a two-row file
+carrying it. That test takes five minutes and settles it permanently; until
+then we would be guessing with someone else's claim.
+
+Worth noting the provenance problem has a zero-risk answer already decided:
+this export is additive, so the adjuster sends our own .xlsx or PDF alongside
+it, and that one carries the Source Link by design.
+
 ### Four things to decide on your side
 
 1. **Item # (column A) is pre-numbered 1…5000 in the template.** Our line
