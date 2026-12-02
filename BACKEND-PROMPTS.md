@@ -19,6 +19,93 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 31. A second .xlsx layout: the XactContents Import Template
+
+**Status:** new, 2026-12-02. Owner's request, with the template file in the
+repo at `docs/carrier-templates/state-farm-xactcontents-import-template-v4.xls`
+(I read it; the mapping below is from the file, not from a description of it).
+
+**Name it the XactContents Template, not State Farm** — owner's call, and the
+file agrees: its metadata reads *Title: XactContents Import Template, Author:
+Xactware Inc.*, created 2004. State Farm hands it out; they did not design it.
+Other carriers will hand out the same file.
+
+**This is an ADDITIONAL export, never a replacement.** Our existing .xlsx stays
+exactly as it is. The adjuster picks.
+
+### Why it is a different document, not a reformat
+
+Their sheet takes **replacement cost and age** and nothing derived. It is the
+INPUT to a valuation; ours is a finished one.
+
+- They take: unit replacement cost (pre-tax), extended cost, age.
+- They do not take: sales tax, RCV+Tax, % depreciation, $ depreciation, ACV,
+  content class, Source Link.
+
+So XactContents applies tax, classifies the item and depreciates on their side.
+That also explains the missing Source Link: a 2004 import feed has nowhere to
+put a URL, and the file is ingested rather than read.
+
+### The sheet — verified, 10 columns, A to J, nothing hidden
+
+Sheet `Inventory`, 5008 rows. Data starts at **row 9**; row 8 is the header.
+
+| Cell | Their header | Ours |
+|---|---|---|
+| A8 | Item # | `line_no` — see the open question |
+| B8 | Room | `room_area` |
+| C8 | Brand or Manufacturer | `make_mfr` |
+| D8 | Model# | `model_number` |
+| E8 | Item Description | `description` |
+| F8 | Quantity Lost | `quantity` |
+| G8 | Item Age (Years) | `age_years` |
+| H8 | Item Age (Months) | **leave blank** — owner: under a year is 1 year, and over-depreciating by four months is pennies |
+| I8 | Cost to Replace Pre-Tax (each) | `rcv` (per-unit, pre-tax) |
+| J8 | Total Cost | `ext_cost` (qty × rcv, pre-tax) |
+
+Header block to fill, all of which the claim already holds:
+
+| Cell | Field |
+|---|---|
+| A2 | Insured — `insured_name` |
+| F2 | Claim Number — `claim_number` |
+| J2 | State/Prov — from `loss_address`; sheet 2 `PrefilledInformation` holds the valid codes |
+| A3 | Adjuster — `estimator_name` / `claim_rep` |
+| F3 | Policy Number — `policy_number` |
+
+A second sheet, `PrefilledInformation`, carries the States/Provs list and fraud
+language. Leave it untouched — it is the source for the State/Prov dropdown.
+
+### Four things to decide on your side
+
+1. **Item # (column A) is pre-numbered 1…5000 in the template.** Our line
+   numbers carry deliberate gaps (rule 22b: a delete never renumbers, because
+   a sent export cites those numbers). Writing ours overwrites their sequence;
+   keeping theirs loses the cross-reference back to our worksheet. I lean
+   toward writing OURS — the whole point of a stable line number is that it
+   means the same thing on every document — but it is your call against
+   whatever the importer expects.
+2. **`A7` "Total Estimated Replacement Cost" / `I7`** reads 0. Confirm whether
+   it is a live formula over column J. If it is, filling J is enough and we
+   must not overwrite it; if it is a static cell, write the sum.
+3. **The 5,000-row ceiling** is real. A larger claim needs a refusal with a
+   clear message, not a silent truncation.
+4. **Rule 2b still applies to OUR cells**: static values only, no formulas we
+   author. Their own formula in their own template is theirs.
+
+### Interface
+
+A new parameter on the existing export, e.g.
+`GET /v1/claims/{id}/export?format=xlsx&template=xactcontents`, defaulting to
+the current layout so nothing changes for existing callers. The frontend adds
+a picker on the Export tab and passes it through — the options block already
+carries `format`, `contents`, `photos_per_page` and `sort`, so one more is
+routine. Please also echo it on `X-Export-Contents` or a sibling header so the
+client can verify what was actually built rather than trust its own query
+string.
+
+---
+
 ## 30. A receipt-priced line exports a BLANK Source Link
 
 **Status:** new, 2026-11-28. Owner, looking at an export of 68 Sweetgum: the
