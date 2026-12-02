@@ -1817,6 +1817,34 @@ export default function WorksheetPage() {
                 <div className="k-ws-empty-t">
                   {items.length ? 'No rows match your search' : 'No items on this claim yet'}
                 </div>
+                {/*
+                  * An empty claim is a STARTING POINT, so it offers the start.
+                  *
+                  * This said "No items on this claim yet" and stopped. The
+                  * only way on was the Add item button in the toolbar, which
+                  * is easy to miss on a screen that is otherwise blank — so
+                  * an adjuster who deliberately skipped the photo upload
+                  * arrived somewhere that looked like a mistake.
+                  *
+                  * Only on a genuinely empty claim: when a SEARCH empties the
+                  * grid, "add an item" is the wrong answer to "I cannot find
+                  * the row I am looking for".
+                  */}
+                {items.length === 0 ? (
+                  <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="k-btn"
+                      disabled={addItem.isPending}
+                      onClick={() => addItem.mutate()}
+                    >
+                      <Icon d={I.plus} size={12} /> Add the first item
+                    </button>
+                    <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}/add-photos`}>
+                      or add photos
+                    </Link>
+                  </div>
+                ) : null}
               </div>
             ) : groups ? (
               groups.map(([category, groupItems], gi) => (

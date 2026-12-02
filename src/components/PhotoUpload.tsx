@@ -507,6 +507,24 @@ export default function PhotoUpload({
             </a>
             . Each row prices exactly the way a photographed item does.
           </span>
+          {/*
+            * THE THIRD WAY IN, which was reachable and not offered.
+            *
+            * An adjuster with neither photographs nor a list — typing a short
+            * schedule from notes — had no route from this screen. The claim's
+            * worksheet was always one breadcrumb away, but that crumb reads
+            * "Back to <claim>", which is a retreat, not a way forward: it
+            * looks like abandoning the upload rather than choosing a
+            * different start. The owner found the only path was to open the
+            * import screen and then click back out of it.
+            */}
+          <span className="k-dropzone-import-b" style={{ marginTop: 4 }}>
+            Neither?{' '}
+            <a href={`/claims/${claimId}`} className="k-link">
+              Start a blank worksheet
+            </a>{' '}
+            and type the items in. You can add photos to this claim later.
+          </span>
         </div>
       ) : null}
 
