@@ -108,6 +108,7 @@ const StagingPage = lazyRoute(() => import('./pages/StagingPage'))
 const ProcessingPage = lazyRoute(() => import('./pages/ProcessingPage'))
 const ImportPage = lazyRoute(() => import('./pages/ImportPage'))
 const AddReceiptsPage = lazyRoute(() => import('./pages/AddReceiptsPage'))
+const StartClaimPage = lazyRoute(() => import('./pages/StartClaimPage'))
 const OverviewPage = lazyRoute(() => import('./pages/OverviewPage'))
 const ClaimDetailPage = lazyRoute(() => import('./pages/ClaimDetailPage'))
 const AuditPage = lazyRoute(() => import('./pages/AuditPage'))
@@ -349,6 +350,17 @@ export default function App() {
           element={
             <RequireAuth>
               <ImportPage />
+            </RequireAuth>
+          }
+        />
+
+        {/* Step 03: which door. Photos, receipts, a written list, or a
+            blank worksheet -- the flow used to assume photographs. */}
+        <Route
+          path="/claims/:claimId/start"
+          element={
+            <RequireAuth>
+              <StartClaimPage />
             </RequireAuth>
           }
         />

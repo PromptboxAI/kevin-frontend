@@ -283,7 +283,7 @@ export default function IntakePage() {
       // Photos are their own step now: the details page got long enough that
       // the drop zone sat below the fold anyway.
       setCreated(claim.claim_id)
-      navigate(`/claims/${encodeURIComponent(claim.claim_id)}/add-photos`)
+      navigate(`/claims/${encodeURIComponent(claim.claim_id)}/start`)
     },
     onError: (err) =>
       setError(
@@ -315,7 +315,7 @@ export default function IntakePage() {
         title={created ? 'Drop the photos below' : 'Creates the claim, then opens upload'}
         onClick={() => {
           if (created) {
-            navigate(`/claims/${encodeURIComponent(created)}/add-photos`)
+            navigate(`/claims/${encodeURIComponent(created)}/start`)
             return
           }
           setError(null)
