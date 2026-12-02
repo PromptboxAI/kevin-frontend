@@ -46,6 +46,29 @@ So XactContents applies tax, classifies the item and depreciates on their side.
 That also explains the missing Source Link: a 2004 import feed has nowhere to
 put a URL, and the file is ingested rather than read.
 
+### Is v4.0 current? Probably yes — checked 2026-12-02
+
+There is **no public download**. Xactware's own help page says the template
+comes from inside Xactimate desktop: *Estimate → XactContents → Import icon →
+"Download Template"*. So the only authoritative copy is one re-downloaded from
+a live install, and no version number appears anywhere in their docs.
+
+What does corroborate the file we have: Xactware's current import article
+quotes the column **"Cost to Replace Pre-Tax (each)"** verbatim — the exact
+header in our v4.0 sheet — and names the same admin fields (insured, adjuster,
+claim number, policy number, state/province). The download page was updated
+about three months ago. So the 2004 creation date is lineage, not neglect.
+
+⚠️ **One possible difference.** The article describes the template as carrying
+"item descriptions, original vendors, quantity, age, item condition, and more".
+Our v4.0 has no **item condition** column. Either the wording is loose or a
+newer template adds one. If a newer file turns up, that is the column to look
+for; we have no condition field to map to it either way.
+
+Also: their docs state **no row limit**, so the 5,000 rows in our copy is
+probably just how far the sheet was pre-filled rather than a hard cap. Worth
+confirming before building a refusal around it.
+
 ### The sheet — verified, 10 columns, A to J, nothing hidden
 
 Sheet `Inventory`, 5008 rows. Data starts at **row 9**; row 8 is the header.
