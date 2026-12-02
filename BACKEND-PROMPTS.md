@@ -137,6 +137,27 @@ it, and that one carries the Source Link by design.
    clear message, not a silent truncation.
 4. **Rule 2b still applies to OUR cells**: static values only, no formulas we
    author. Their own formula in their own template is theirs.
+5. **The template is a legacy `.XLS`** (backend's question, 2026-12-02). If the
+   importer insists on `.xls` rather than an `.xlsx` carrying the same layout,
+   that changes the build — writing legacy `.xls` needs a different library
+   than the one producing our current export.
+
+   **Not answerable from Xactware's docs; I checked.** Their file-types page
+   lists `.xlsx .xlsm .xltx .xltm .xls .xlt`, but only for template documents,
+   attached docs and report macros — it never mentions XactContents, and there
+   is no spreadsheet list for the inventory import. The import article says
+   only "Excel file" and never names an extension. So: unknown, and worth an
+   explicit answer rather than an inference.
+
+### ⛔ TWO UNKNOWNS, ONE TEST
+
+Both open questions that we cannot answer from documentation — does an `.xlsx`
+with this layout import, and does an extra column K break it — are settled by
+the SAME five-minute test on a machine with a Xactimate licence: import a
+two-row file, as `.xlsx`, with a column K in it. One attempt answers both, and
+until someone runs it we would be guessing on the one file a carrier ingests.
+
+Worth asking for that test before either is built, rather than building twice.
 
 ### Interface
 
@@ -151,9 +172,12 @@ string.
 
 ---
 
-## 30. A receipt-priced line exports a BLANK Source Link
+## 30. A receipt-priced line exports a BLANK Source Link — DONE
 
-**Status:** new, 2026-11-28. Owner, looking at an export of 68 Sweetgum: the
+**Status:** DONE — shipped 2026-12-01 as backend `9006890`, in BOTH the .xlsx
+and the PDF. One line in `export._comp_cell`, which feeds both formats.
+
+Original report, 2026-11-28. Owner, looking at an export of 68 Sweetgum: the
 worksheet shows **Receipt** in the Source Link column and the export shows
 nothing.
 
