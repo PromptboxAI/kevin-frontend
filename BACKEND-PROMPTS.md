@@ -21,7 +21,10 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ## 35. `/items/parse` takes a PDF, and real inventories arrive as photographs
 
-**Status:** new, 2026-12-03.
+**Status:** new, 2026-12-03. **CONFIRMED BY THE OWNER THE SAME DAY as a
+requirement, not a question** — *"will inventories be read through image
+files as well since we often get pics of inventories like this"*. It is how
+the documents arrive.
 
 The owner photographed a signed **Furniture Replacement Value Statement** — a
 one-page-per-side document from a retired furniture maker, listing 15 custom
@@ -71,15 +74,31 @@ Specifics worth settling in your answer:
    ones: unlike a bare heading they carry a dollar figure, so a parser that
    misses them files $3,900 twice. Flag all of them; we pre-select them for
    removal and the adjuster confirms (rule 24d).
-4. **A value column is not a purchase price, and should not be mapped as one
-   silently.** If `suggested_mapping` can carry a price at all, we need to
-   know what the import then does with it — does it skip pricing for that row,
-   or price it anyway and leave the stated value beside it? The owner's whole
-   reason for feeding this document in is that the values on it are better
-   evidence than a comp search would be, so the honest answer is probably "use
-   it as the RCV and mark the basis manual" — but that is a valuation
-   decision, not ours to make (rule 20), and the OWNER has to say so in your
-   session. Not relayed here.
+4. **The value column lands as the price — that is already asked for in
+   prompt 28, and the owner has now said it twice.** 2026-12-03: *"if we list
+   an inventory and it has a price I don't want it to go to manual I want the
+   price added... if we can pick up qty, description, make model, why would we
+   upload all of that and then drop price for no reason."* There is no good
+   answer to that question. **Ship 28 and this document works the day images
+   parse**; the frontend side is built and committed, and degrades to a plain
+   explanation until 28 lands.
+
+   One wrinkle that 28 does not cover, because 28 was written about the
+   adjuster's OWN file. A third party's column heading has to be read before
+   it is trusted as an RCV:
+
+   - *"Estimated replacement value"* — this document — **is** an RCV. New
+     replacement cost, which is what rule 11 asks for.
+   - *"Purchase price" / "Amount paid" / "Original cost"* is **not**. It is
+     what the item cost years ago, and filing it as an RCV under-reserves the
+     claim against the insured.
+
+   So `suggested_mapping` should map a value column only when the heading says
+   replacement, and leave an ambiguous one unmapped for the adjuster to place
+   — which is already how partial mapping is meant to behave (rule 24b). The
+   frontend shows the column's meaning at the mapping step either way; what we
+   need from you is that a bare *"Value"* or *"Cost"* is NOT guessed into
+   `rcv`.
 5. **Cost and failure.** OCR on a phone photo of a printed table is the easy
    case, but a handwritten list is not. If confidence is low we would rather
    have rows flagged than dropped, same as everywhere else (rule 21).
@@ -91,6 +110,12 @@ a written inventory or replacement-value statement belongs in **Import a
 written inventory**, and that it takes a PDF, CSV or spreadsheet. That turns a
 dead end into a detour, which is better than nothing and worse than reading
 the photograph.
+
+The price half is built and shipped on our side (commit `01e897a`): the
+mapping step offers **Unit cost** and **Source link**, a priced row is counted
+out of the search estimate, `0.00` is treated as "no price" so a re-imported
+Kevin export cannot file every unpriced line at zero, and a `422` naming those
+fields is explained rather than printed. It is waiting on 28 alone.
 
 ---
 
