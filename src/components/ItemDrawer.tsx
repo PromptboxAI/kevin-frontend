@@ -732,9 +732,21 @@ export default function ItemDrawer({
                         * to ignore rather than the one input that re-prices
                         * the line.
                         */}
+                      {/*
+                        * A LINE THAT WAS NEVER SEARCHED HAS NO "text Kevin
+                        * searched", and this field is about to see a lot of
+                        * them: a row imported with a price from the file is
+                        * basis `manual` with a null query, and the owner's
+                        * rule (2026-12-03) is that clearing a bad price and
+                        * letting the engine run happens right here —
+                        * "Edit & re-price" seeds a query from the description
+                        * and searches. Telling that adjuster this is what we
+                        * searched would be a plain lie about their own line.
+                        */}
                       <span className="k-insp-hint">
-                        The exact text Kevin searched for these comps. If the comps below are for
-                        the wrong thing, this is usually why — edit it and re-price.
+                        {data.query
+                          ? 'The exact text Kevin searched for these comps. If the comps below are for the wrong thing, this is usually why — edit it and re-price.'
+                          : 'This line was never searched — its price came from you or from an imported list. Edit & re-price hands it to Kevin to price from comps.'}
                       </span>
                       <span className="k-insp-hint">
                         {data.confidence !== null
