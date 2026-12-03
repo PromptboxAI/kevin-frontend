@@ -724,6 +724,53 @@
       background: var(--k-bg); border: 1px solid var(--k-line);
       border-radius: 12px; padding: 24px 24px 28px;
     }
+
+    /* Step 03 — which door this claim comes in by.
+       Three cards carrying one decision each, so the card IS the control:
+       the whole surface is the link, and the consequence line at the foot is
+       the part that prevents the wrong door. It sits on its own tinted shelf
+       because it answers a different question from the description above it
+       (what happens to the price, not what the files are) and at --k-fg-4 on
+       white it was the least readable text on the most load-bearing line. */
+    .k-start-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(252px, 1fr));
+      gap: 16px; align-items: stretch;
+    }
+    .k-start-card {
+      display: flex; flex-direction: column;
+      background: var(--k-bg); border: 1px solid var(--k-line);
+      border-radius: 12px; overflow: hidden;
+      color: inherit; text-decoration: none;
+      transition: border-color .12s ease, box-shadow .12s ease, transform .12s ease;
+    }
+    .k-start-card:hover, .k-start-card:focus-visible {
+      border-color: var(--k-accent); transform: translateY(-2px);
+      box-shadow: 0 6px 18px oklch(0.20 0.020 250 / 0.09);
+      text-decoration: none; outline: none;
+    }
+    .k-start-card-body { padding: 20px 20px 18px; display: flex; flex-direction: column; flex: 1; }
+    .k-start-icon {
+      width: 38px; height: 38px; border-radius: 9px; margin-bottom: 14px;
+      background: var(--k-accent-soft); color: var(--k-accent);
+      display: grid; place-items: center;
+    }
+    .k-start-card-t {
+      font-size: 16.5px; font-weight: 700; color: var(--k-fg);
+      letter-spacing: -0.012em; margin-bottom: 6px;
+    }
+    .k-start-card-b {
+      font-size: 13.5px; line-height: 1.55; color: var(--k-fg-3); margin: 0;
+    }
+    .k-start-card-price {
+      margin-top: auto; padding: 13px 20px 15px;
+      background: var(--k-bg-2); border-top: 1px solid var(--k-line);
+      font-size: 12.5px; line-height: 1.5; color: var(--k-fg-2);
+    }
+    .k-start-card:hover .k-start-card-t { color: var(--k-accent); }
+    .k-start-blank {
+      margin: 22px 0 0; padding-top: 18px; border-top: 1px solid var(--k-line);
+      font-size: 13px; color: var(--k-fg-3);
+    }
     .k-intake-section-hd {
       display: flex; align-items: flex-start; gap: 14px;
       margin-bottom: 22px;

@@ -27,7 +27,7 @@ import type { ClaimSummary } from '../lib/types'
 const H1: React.CSSProperties = {
   fontFamily: 'var(--k-font-display)',
   fontWeight: 400,
-  fontSize: 30,
+  fontSize: 34,
   letterSpacing: '-0.022em',
 }
 
@@ -96,60 +96,41 @@ export default function StartClaimPage() {
             <span className="k-step-num">03</span>
             <h1 style={{ ...H1, margin: 0 }}>What do you have?</h1>
           </div>
-          <p style={{ fontSize: 14, color: 'var(--k-fg-3)', margin: '8px 0 0', maxWidth: 620 }}>
+          <p
+            style={{
+              fontSize: 14.5,
+              lineHeight: 1.6,
+              color: 'var(--k-fg-3)',
+              margin: '10px 0 0',
+              maxWidth: 620,
+            }}
+          >
             Any of these builds the same worksheet, and you can use more than one on a claim — add
             photos now and receipts later.
           </p>
         </div>
 
-        <section className="k-intake-section" style={{ marginTop: 24 }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-              gap: 14,
-            }}
-          >
+        {/* No .k-intake-section wrapper: three bordered cards inside a
+            fourth bordered panel was a box in a box, and it flattened the
+            cards into one grey field. The cards ARE the panel here. */}
+        <section style={{ marginTop: 28 }}>
+          <div className="k-start-grid">
             {CHOICES.map((c) => (
-              <Link
-                key={c.to}
-                to={href(c.to)}
-                className="k-start-card"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: '18px 18px 20px',
-                  border: '1px solid var(--k-line)',
-                  borderRadius: 10,
-                  background: 'var(--k-bg)',
-                  color: 'inherit',
-                  textDecoration: 'none',
-                }}
-              >
-                <Icon d={c.icon} size={20} />
-                <span style={{ fontSize: 15, fontWeight: 600 }}>{c.title}</span>
-                <span style={{ fontSize: 12.5, color: 'var(--k-fg-3)', lineHeight: 1.5 }}>
-                  {c.body}
+              <Link key={c.to} to={href(c.to)} className="k-start-card">
+                <span className="k-start-card-body">
+                  <span className="k-start-icon">
+                    <Icon d={c.icon} size={19} />
+                  </span>
+                  <span className="k-start-card-t">{c.title}</span>
+                  <span className="k-start-card-b">{c.body}</span>
                 </span>
-                {/* Set apart from the description: it is the consequence of
-                    choosing this card, not more detail about the files. */}
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    color: 'var(--k-fg-4)',
-                    lineHeight: 1.5,
-                    marginTop: 'auto',
-                    paddingTop: 8,
-                  }}
-                >
-                  {c.price}
-                </span>
+                {/* The consequence of choosing this card, on its own shelf. */}
+                <span className="k-start-card-price">{c.price}</span>
               </Link>
             ))}
           </div>
 
-          <p style={{ fontSize: 12.5, color: 'var(--k-fg-3)', margin: '18px 0 0' }}>
+          <p className="k-start-blank">
             Nothing to upload?{' '}
             <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}`}>
               Start a blank worksheet
