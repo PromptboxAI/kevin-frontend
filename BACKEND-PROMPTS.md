@@ -26,6 +26,69 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 38. The reader filed "(Unshipped)" invoice rows as purchased items
+
+**Status:** found by the backend 2026-12-03 on `shada-contents-list`, while
+confirming 37. Three lines are marked **"(Unshipped)"** on the source
+invoices:
+
+| Line | Item | Pre-tax | Ticket |
+|---|---|---|---|
+| 6 | PROX wheel case | $246.49 | OR101-9748-01 — $596.94 still due |
+| 7 | Pioneer DDJ-XP2 | $303.05 | OR101-9748-01 |
+| 2 | ODY flight case | $356.36 | 101-08664 — $0.00 sale, likely a swap for line 1's case |
+
+So the claim may carry **up to $905.90 pre-tax** for items the invoices do
+not show were delivered. Nobody has touched the lines.
+
+### It is a question to ask, not an amount to strike
+
+**An invoice is a snapshot at purchase; the loss is later.** "(Unshipped)"
+on a ticket dated months before a fire very often means the item arrived the
+following week — backordered gear on a DJ inventory especially. The paperwork
+cannot settle it and neither can we; only the insured can. Line 2 is softer
+still: a $0.00 sale reads like a warranty swap for line 1's case, in which
+case the item is real and the price is what it would cost to replace.
+
+So the behaviour is **flag, never drop** — the same rule this product already
+applies everywhere it reads a document it did not write. Rule 24(d): a
+`likely_heading` row is pre-selected for removal, never auto-dropped. §5e: an
+unreadable receipt item is flagged `needs_manual`, never guessed. Rule 21: a
+failed photo is never silently dropped.
+
+### Agreed shape (backend, 2026-12-03 — field name still to come)
+
+1. The line is **still created**, with its price.
+2. It is marked by a flag **the reader emits**, not one we infer from text.
+3. The wording states **what the document said** — *"The invoice marks this
+   item unshipped"* — never what it means (*"not delivered"*). The first is a
+   fact about the paperwork; the second is a conclusion only the insured can
+   supply.
+4. It shows on the **worksheet row**, where the adjuster is working, and is
+   kept in the **audit trail** — "why is this line on the claim" is exactly
+   what a carrier asks later.
+
+They will send the field name before building. Nothing to render until then.
+
+### Why this raises 37
+
+A reader that occasionally files a row the invoice qualifies is the argument
+for putting the receipt **on the export**. The item drawer already opens a PDF
+receipt (`isPdfUrl` → `ReceiptPdfTile`), so a line's evidence is reachable in
+the product today; the carrier-facing document is where it is missing, and the
+document is where a careful second reading happens. 37 stops being provenance
+polish and becomes the check that catches this class of error.
+
+### And it corrects a flag of ours
+
+The ⚠ under 37 asked whether shada was hit by **36**. It is not. The invoices
+are itemized with per-unit prices printed before tax, every filed `rcv`
+matches one, and the $387.54 that appeared on two lines is simply
+$356.36 + 8.75% on two cases that cost the same. No correction needed on that
+claim for 36.
+
+---
+
 ## 37. The photo export drops the receipt — and the receipt IS the source
 
 **Status:** new, 2026-12-03. Owner, looking at a photo export of a

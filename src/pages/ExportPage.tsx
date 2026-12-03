@@ -26,7 +26,7 @@ import {
   type PhotosPerPage,
 } from '../lib/api'
 import { matchesReview, reviewHref } from '../lib/review-filters'
-import { fmtDate, fmtInt, fmtPct, fmtUSD } from '../lib/format'
+import { fmtDate, fmtInt, fmtPct, fmtSince, fmtUSD } from '../lib/format'
 import { letterheadLines, formFrom } from '../lib/business-rules'
 import { fetchAllClaimItems } from '../lib/claim-items-all'
 import type { ClaimItem, ClaimSummary, MeResponse } from '../lib/types'
@@ -760,6 +760,12 @@ export default function ExportPage() {
             </div>
           </section>
         ) : null}
+
+        <RecentExports
+          claimId={claimId}
+          jobs={recentJobs.data?.jobs ?? []}
+          activeJobId={activeJobId}
+        />
       </div>
     </div>
   )
@@ -795,7 +801,10 @@ function JobLine({
   claimId: string
   job: ExportJob
   onRefresh: () => void
-  onRetry: () => void
+  /* Absent in the earlier-exports list, which lists only finished jobs: a
+     failed build is retried from the active card, where the options that
+     produced it are still on screen. */
+  onRetry?: () => void
   retryDisabled?: boolean
 }) {
   const muted = { fontSize: 12, color: 'var(--k-fg-3)' } as const
@@ -892,12 +901,100 @@ function JobLine({
           job.error ||
           'The PDF could not be built.'}
       </span>
-      {retryable ? (
+      {retryable && onRetry ? (
         <button type="button" className="k-btn k-btn--sm" disabled={retryDisabled} onClick={onRetry}>
           Try again
         </button>
       ) : null}
     </div>
+  )
+}
+
+/** How long the file itself still exists -- a share link dies with it. */
+function expiresIn(iso: string | null): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso) - Date.now()
+  if (!Number.isFinite(ms)) return null
+  if (ms <= 0) return 'expired'
+  const hours = Math.round(ms / 3_600_000)
+  return hours < 24 ? `expires in ${Math.max(1, hours)}h` : `expires in ${Math.round(hours / 24)}d`
+}
+
+/**
+ * EVERY SHAREABLE EXPORT, not only the newest one.
+ *
+ * A share link belongs to an export JOB, and exactly one job rendered: the
+ * newest that is queued, building or done (`activeJobId`). **A preview is a
+ * done job**, so previewing after exporting swapped the card to the preview
+ * -- which has no share control, correctly -- and the real export's link
+ * became unreachable. `listExportJobs` had already fetched it; the page used
+ * that list for nothing but choosing the active job.
+ *
+ * Owner, 2026-12-03: *"where do we get the share link for the photos after
+ * preview or export"*. Until now the answer was to export the 70-230 MB
+ * packet again, to mint a link that already existed and had six days left.
+ *
+ * So the rest of the list renders here with the same controls as the card
+ * above it. Previews are listed too, and listed AS previews: a preview row
+ * that looked like an export row is how someone concludes the link is gone.
+ * Only `done` jobs -- a build in flight IS the active card.
+ */
+function RecentExports({
+  claimId,
+  jobs,
+  activeJobId,
+}: {
+  claimId: string
+  jobs: ExportJob[]
+  activeJobId: string | null
+}) {
+  const rows = useMemo(
+    () => jobs.filter((r) => r.status === 'done' && r.job_id !== activeJobId),
+    [jobs, activeJobId],
+  )
+  if (rows.length === 0) return null
+  return (
+    <section className="k-export-recent">
+      <div className="k-export-sec-h">
+        <span>Earlier exports</span>
+        <span className="k-export-recent-note">Each file is kept 7 days</span>
+      </div>
+      <ul className="k-export-recent-list">
+        {rows.map((r) => (
+          <RecentExportRow key={r.job_id} claimId={claimId} seed={r} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function RecentExportRow({ claimId, seed }: { claimId: string; seed: ExportJob }) {
+  /*
+   * Its own copy of the job, under the SAME cache key the active card uses,
+   * so "Refresh link" re-mints this file's signed URL instead of re-reading a
+   * list that would hand back the same dead one. `initialData` with an
+   * infinite staleTime means the list costs no extra requests: a row is
+   * fetched only when it is refreshed. The active job is filtered out before
+   * we get here, so this never races the card's own polling query.
+   */
+  const q = useQuery({
+    queryKey: ['export-job', claimId, seed.job_id],
+    queryFn: () => getExportJob(claimId, seed.job_id),
+    initialData: seed,
+    staleTime: Infinity,
+  })
+  const job = q.data
+  const ago = fmtSince(job.created_at, Date.now())
+  const left = expiresIn(job.expires_at)
+  return (
+    <li className="k-export-recent-row">
+      <div className="k-export-recent-when">
+        <span className="k-export-recent-kind">{job.preview ? 'Preview' : 'Export'}</span>
+        {` \u00b7 ${ago ?? fmtDate(job.created_at)}`}
+        {left ? ` \u00b7 ${left}` : ''}
+      </div>
+      <JobLine claimId={claimId} job={job} onRefresh={() => void q.refetch()} />
+    </li>
   )
 }
 

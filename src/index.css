@@ -2076,6 +2076,45 @@ button.k-avatar-menu-item {
 }
 .k-export-checklist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 
+/* Earlier exports: the same panel as the checks, so it reads as another note
+   under the controls rather than a second place to export from. */
+.k-export-recent {
+  margin: 0 0 8px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--k-line);
+  border-radius: 12px;
+  background: var(--k-bg);
+}
+.k-export-recent-note {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.k-export-recent-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.k-export-recent-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 0;
+  border-top: 1px solid var(--k-line);
+  min-width: 0;
+}
+.k-export-recent-row:first-child { border-top: 0; padding-top: 0; }
+.k-export-recent-when {
+  font-size: 11.5px;
+  color: var(--k-fg-3);
+}
+.k-export-recent-kind {
+  font-weight: 600;
+  color: var(--k-fg-2);
+}
+
 /* Business settings: brand row, save bar, and the unbuilt rows. */
 .k-set-brand { margin-top: 16px; }
 .k-set-brand .k-brand-row { margin-top: 8px; }
