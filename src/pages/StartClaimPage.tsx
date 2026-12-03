@@ -87,27 +87,36 @@ export default function StartClaimPage() {
 
       <div className="k-intake-body">
         <div>
-          <Link to={`/claims/${encodeURIComponent(claimId)}`} className="k-crumb" title="Back to the worksheet">
+          {/*
+            * BACK GOES TO CLAIM DETAIL, not the worksheet.
+            *
+            * It pointed at `/claims/{id}`, so "Back to Shada" dropped you on
+            * an EMPTY worksheet — the one screen that cannot answer "what do
+            * I do now", and with no way back to these three choices. Owner,
+            * 2026-12-03: "clicking back [takes] me to the blank worksheet not
+            * the Claim detail page."
+            */}
+          <Link
+            to={`/claims/${encodeURIComponent(claimId)}/details`}
+            className="k-crumb"
+            title="Back to the claim's details"
+          >
             <Icon d={I.chevleft} size={13} /> Back to {name}
           </Link>
           {/* "03" continues the new-claim form's 01/02 — the same step the
-              Add photos screen used to be, now that it is one of three. */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="k-step-num">03</span>
-            <h1 style={{ ...H1, margin: 0 }}>What do you have?</h1>
+              Add photos screen used to be, now that it is one of three.
+              CENTRED, because the three cards below are a centred row and a
+              left-ragged header over them read as a different page. */}
+          <div className="k-start-hd">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'center' }}>
+              <span className="k-step-num">03</span>
+              <h1 style={{ ...H1, margin: 0 }}>What do you have?</h1>
+            </div>
+            <p className="k-start-lede">
+              Any of these builds the same worksheet, and you can use more than one on a claim —
+              add photos now and receipts later.
+            </p>
           </div>
-          <p
-            style={{
-              fontSize: 14.5,
-              lineHeight: 1.6,
-              color: 'var(--k-fg-3)',
-              margin: '10px 0 0',
-              maxWidth: 620,
-            }}
-          >
-            Any of these builds the same worksheet, and you can use more than one on a claim — add
-            photos now and receipts later.
-          </p>
         </div>
 
         {/* No .k-intake-section wrapper: three bordered cards inside a
@@ -130,13 +139,25 @@ export default function StartClaimPage() {
             ))}
           </div>
 
-          <p className="k-start-blank">
-            Nothing to upload?{' '}
-            <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}`}>
+          {/*
+            * THE FOURTH CHOICE, not a footnote.
+            *
+            * This was 13px grey body text with the only link inside a
+            * sentence, under a divider, at the bottom. Owner: "the blank
+            * worksheet we don't need to hide on the bottom... blank worksheet
+            * link can barely be read we can either underline the link or put
+            * a button." It is a real route — an adjuster with nothing to
+            * upload types the list in — so it gets a button.
+            */}
+          <div className="k-start-blank">
+            <p className="k-start-blank-t">Nothing to upload?</p>
+            <Link className="k-btn k-btn--ghost k-btn--lg" to={`/claims/${encodeURIComponent(claimId)}`}>
               Start a blank worksheet
-            </Link>{' '}
-            and type the items in. You can add any of the above to this claim later.
-          </p>
+            </Link>
+            <p className="k-start-blank-b">
+              Type the items in yourself. You can add any of the above to this claim later.
+            </p>
+          </div>
         </section>
       </div>
     </div>

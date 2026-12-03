@@ -11,6 +11,7 @@ import ClaimTabs from '../components/ClaimTabs'
 import CompsPopover from '../components/CompsPopover'
 import EditableCell from '../components/EditableCell'
 import ItemDrawer from '../components/ItemDrawer'
+import PairPhoneModal from '../components/PairPhoneModal'
 import ShareSheet from '../components/ShareSheet'
 import ProposalsPanel from '../components/ProposalsPanel'
 import RoomsPopover from '../components/RoomsPopover'
@@ -695,6 +696,7 @@ export default function WorksheetPage() {
 
   const [shareOpen, setShareOpen] = useState(false)
   const [proposalsOpen, setProposalsOpen] = useState(false)
+  const [pairing, setPairing] = useState(false)
 
   const addItem = useMutation({
     /**
@@ -1195,6 +1197,33 @@ export default function WorksheetPage() {
             </Link>
             {/* Same control as the overview's (§5e) -- the worksheet is where
                 the adjuster is working, so it lives here too. */}
+            {/*
+              * THE SAME WAYS IN AS THE OVERVIEW HAS.
+              *
+              * From phone and Import a list were on the overview only, so an
+              * adjuster working the worksheet — which is where they are — had
+              * to click back a tab to reach either. Owner, 2026-12-03: "there
+              * is no reason to have all the buttons on overview but not on
+              * the worksheet... what is the point of removing them from
+              * worksheet and having someone click back to overview."
+              *
+              * Kept in the overview's order so the two headers read the same.
+              */}
+            <button
+              type="button"
+              className="k-btn k-btn--ghost"
+              onClick={() => setPairing(true)}
+              title="Shoot more evidence with your phone — pairs to this claim only"
+            >
+              <Icon d={I.camera} size={12} /> From phone
+            </button>
+            <Link
+              className="k-btn k-btn--ghost"
+              to={`/claims/${encodeURIComponent(claimId)}/import`}
+              title="A written inventory you already have — PDF, CSV or Excel"
+            >
+              <Icon d={I.file} size={12} /> Import a list
+            </Link>
             <Link
               className="k-btn k-btn--ghost"
               to={`/claims/${encodeURIComponent(claimId)}/receipts`}
@@ -1238,6 +1267,8 @@ export default function WorksheetPage() {
           </>
         }
       />
+
+      {pairing ? <PairPhoneModal claimId={claimId} onClose={() => setPairing(false)} /> : null}
 
       <ClaimTabs
         active="Worksheet"
@@ -1857,8 +1888,13 @@ export default function WorksheetPage() {
                     >
                       <Icon d={I.plus} size={12} /> Add the first item
                     </button>
-                    <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}/add-photos`}>
-                      or add photos
+                    {/* Points at the CHOOSER, not straight at photos. An
+                        empty claim is exactly where someone needs the three
+                        options again, and this was the only link off the
+                        screen — so "no way back to this page of choices"
+                        (owner, 2026-12-03) ended here. */}
+                    <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}/start`}>
+                      or add photos, receipts or a written list
                     </Link>
                   </div>
                 ) : null}
