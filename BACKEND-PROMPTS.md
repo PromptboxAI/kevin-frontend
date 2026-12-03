@@ -26,6 +26,53 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 39. A headerless CSV silently loses its first item
+
+**Status:** measured on prod 2026-12-03, `POST /v1/claims/{id}/items/parse`.
+
+A two-line CSV with no header row came back:
+
+```
+row_count: 1
+headers:  ["", "Garage", "1", "Dehumidifier", "", "", "167.99", … ]
+rows[0]:  ["", "Garage", "1", "Fan - Tower",  "", "", "64.98",  … ]
+```
+
+The parser takes row 1 as the header unconditionally and says nothing when
+there wasn't one. **On the owner's 697-row total-loss list that is one real
+item gone, with nothing on screen to notice it** — the worst shape a bug can
+take on an inventory, because the adjuster's own count is the only check and
+nobody counts 697 rows twice.
+
+### The ask
+
+**Detect a headerless file and say so in the response** — don't guess silently
+either way. A flag on the parse ack is enough; we will put it on screen:
+
+- `header_row: true | false` (or `header_looks_like_data: true`), and when
+  there is no header, **return all N rows** rather than N−1.
+
+Same test we now use client-side, if it helps: a header row carries labels,
+not values. One cell that is plainly a value — a bare number, money, a
+percentage or a URL — means row 1 is data. `Qty` and `2024 cost` have letters
+in them and do not trip it.
+
+Shipped on our side meanwhile (`9bacf7b`): an error Alert naming the row that
+went, so it is visible today. It only warns — recovering the row would mean
+the frontend inventing a line the server never parsed, and it is the
+adjuster's list (rule 24d). **Please don't treat our warning as the fix**:
+it fires on a heuristic over a row we were handed by accident, and a file
+whose real header happens to be numeric would still lose a row with no
+warning at all.
+
+### While you are in there
+
+`suggested_mapping` came back `{}` for this file, which is right — there were
+no names to match. Worth confirming it also returns `{}` rather than matching
+against the accidental header values once the flag above exists.
+
+---
+
 ## 38. The reader filed "(Unshipped)" invoice rows as purchased items
 
 **Status:** found by the backend 2026-12-03 on `shada-contents-list`, while
