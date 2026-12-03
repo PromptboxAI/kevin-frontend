@@ -347,9 +347,9 @@ export default function ImportPage() {
                   {localFilePriced > 0
                     ? `${fmtInt(localFilePriced)} ${localFilePriced === 1 ? 'row has' : 'rows have'} a unit cost. `
                     : 'No selected row has a unit cost above $0.00. '}
-                  Those prices are used as-is: the line is tagged Manual and never searched, just
-                  as if you had typed it on the worksheet. Map this column only if you stand behind
-                  the numbers — what the insured paid is not a replacement cost.
+                  Those prices are used as given: the line is tagged Manual and never searched,
+                  just as if you had typed it on the worksheet. Rows with no price are searched as
+                  usual. Unmap the column to search every row instead.
                 </span>
               </div>
             ) : null}

@@ -178,6 +178,48 @@ Specifics worth settling in your answer:
    case, but a handwritten list is not. If confidence is low we would rather
    have rows flagged than dropped, same as everywhere else (rule 21).
 
+6. **THE IMAGE PATH MUST EMIT A PRICE COLUMN — and today's PDF path cannot,
+   which 28 and 35 together would otherwise still fail to deliver.** Added
+   2026-12-03 after reading `services/inventory_import.py`. `parse_pdf`
+   returns a FIXED four-column shape:
+
+   ```python
+   "headers": ["description", "room", "quantity", "category"],
+   "suggested_mapping": {"description": 0, "room": 1, "quantity": 2, "category": 3},
+   ```
+
+   There is no price column in it at all, and a dollar amount at the end of a
+   line is swept into the description by `_LEADING_JUNK`/`_split_room`. So
+   even with 28 shipped and images accepted, a photographed priced inventory
+   would arrive with its prices inside the description text and nothing to
+   map. The two asks have to meet: **the image parser must return the value
+   column as its own column** (and ideally `parse_pdf` should too, since a
+   priced PDF inventory has exactly the same problem today).
+
+   Two more things we hit in the same read, both relevant to this document:
+
+   - `_NUMBERED_ROW` is `^(\d+)\s+(.*)$`. The Craftmaster statement numbers
+     one row **`6–7`** — an en-dash range for two identical night tables
+     priced together at $7,000 — which will not match. A range needs either
+     to parse as quantity 2, or to be flagged; silently dropping it loses
+     $7,000 of property.
+   - `MAX_PARSE_ROWS` applies, and a room-subtotal row looks like a numbered
+     row to nothing and like a heading to `_is_heading` only by luck. See q3.
+
+### Why a PDF is not the workaround we assumed
+
+The owner asked the obvious question: *"so if change the image inventory to
+pdf and upload will it pull all the items and the price"*. **No**, and the
+reason is worth recording so nobody suggests it again: `parse_pdf` reads the
+text layer with `pypdf.extract_text()`. **There is no OCR anywhere in that
+path.** Converting a photograph to a PDF only changes the wrapper — the
+page still has no text layer, `extract_text()` returns nothing, no line
+matches `_NUMBERED_ROW`, and the file comes back `422 unreadable or no rows`.
+
+So "export it as a PDF" is not a workaround for a photographed inventory, and
+image support is not a convenience on top of a path that already works. It is
+the only path there will ever be for a document that arrives on paper.
+
 ### What we have done in the meantime
 
 The Add receipts screen now says, when a file comes back `not_a_receipt`, that
@@ -1132,6 +1174,62 @@ proposed order. Nothing built.** They read `services/inventory_import.py` and
 5. **`existing_line` does not exist yet.**
 
 All five go into the 28 build.
+
+**THE OWNER'S RULE, 2026-12-03 — this settles the question prompt 28 §5 and
+prompt 35 q4 were both circling, and it settles it more broadly than either
+asked. Read it before building either.**
+
+> *"if an insured sent me an unpriced inventory that should be read, inputted
+> and priced by our engine. if we submit an inventory with prices we should
+> consider that priced, use the price provided.*
+>
+> *It would be the adjuster's job to remove bad prices and let our engine run
+> or in the case where its a quote/inventory from a third party use those
+> prices as source of truth"*
+
+Four things follow, and the third is new work:
+
+1. **An unpriced list is engine-priced.** Unchanged, and it is most lists.
+2. **A priced list is PRICED.** If the file carries prices, use them — do not
+   search those rows, do not land them in `needs_manual`. A third party's
+   quote or inventory is **source of truth**, not a hint.
+3. **"Remove bad prices and let our engine run" has to actually work — ON THE
+   WORKSHEET, after import.** This is the part neither prompt covers and the
+   part we need an answer on. Receipt lines are **never re-priced**
+   (§5e: `POST /v1/claim_items/{id}/reprice` and `…/select_comp` return
+   `409`). **If a file-priced import line behaves the same way, the owner's
+   rule is unbuildable**: the adjuster spots a bad price, clears it, and has
+   no way to hand that row to the engine short of deleting the line and
+   retyping it. So:
+   - **Does `reprice` work on a line whose `valuation_basis` is `manual`
+     because it arrived with a file price?** It should — that line is an
+     override, and an override is reversible on every other row.
+   - **What clears the override?** `PATCH` the price to `null`, a dedicated
+     "price it for me" call, or `reprice` doing it implicitly? We will render
+     whichever, but we need one, and the control has to be visible on exactly
+     the lines where it works (we hide reprice on receipt lines today).
+   - Whatever it is, it **spends a search**, so it belongs in the quota
+     accounting the same as any other reprice.
+4. **The narrow-suggestion request in §5 below is SOFTENED, not withdrawn.**
+   §5 asked you to pre-map `rcv` only for `Unit Cost`/`Unit price` and never
+   for `Price`, `Cost`, `Value`, `Amount`. The owner's rule says a priced file
+   is priced, so refusing to map a column headed `Price` is us second-guessing
+   him. Suggest a value column whenever one is recognisable — **the mapping
+   step is visible, the adjuster confirms it, and the preview shows every row
+   before anything is created.** What stays from §5 is only the hard cases:
+   **never** pre-map `Ext. Cost`, `RCV + Tax` or `ACV`, which are derived
+   totals and would file a line total as a unit price. (That is the same
+   mistake prompt 36 found the receipt reader making, from the other
+   direction.)
+
+Prompt 35 q4's distinction — *"Estimated replacement value" is an RCV,
+"Purchase price" is not* — is now **advisory, not a gate.** Worth surfacing to
+the adjuster in the mapping step; not grounds for refusing to map. The owner
+has put that judgement where it belongs, with the licensed professional
+reviewing the worksheet.
+
+**This paragraph is the owner's words relayed, not his approval to build.**
+Confirm it with him in your session like everything else.
 
 ### The case
 
