@@ -19,6 +19,81 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 35. `/items/parse` takes a PDF, and real inventories arrive as photographs
+
+**Status:** new, 2026-12-03.
+
+The owner photographed a signed **Furniture Replacement Value Statement** — a
+one-page-per-side document from a retired furniture maker, listing 15 custom
+pieces room by room (LAUNDRY ROOM, PLAY ROOM, KITCHEN, MASTER SUITE, BEDROOM
+#2, BEDROOM #3), each with an item number, a full build description and an
+estimated replacement value, with room subtotals and a $66,750.00 total — and
+dropped the two JPGs into **Add receipts**. Both came back *"Not a receipt,
+nothing added"*. He asked: *"can we not pick up those different line items and
+add them each as a line item? we did that on homedepot receipts for past
+claim."*
+
+**The reader was right to decline it**, and we are not asking you to change
+that. A Home Depot receipt is a purchase — a store, a date, a price somebody
+paid. A replacement-value statement is an estimate prepared for the claim, and
+filing its figures as purchase prices would record somebody's opinion of value
+as a thing the insured paid. The document says so itself: *"not an independent
+appraisal or a record of amounts previously paid."*
+
+**The problem is that the right door only opens for files nobody has.** This
+document is exactly what rule 24's written-import path is for — a described
+item prices like a photographed one, a written row already IS a line item —
+but `POST /v1/claims/{id}/items/parse` accepts `.pdf`, `.csv`, `.xlsx`, `.xls`
+and answers `415` to anything else. What an adjuster is actually handed is
+paper: a contractor's statement, an insured's handwritten room list, a prior
+carrier's printout. They photograph it with the same phone they shoot the
+contents with. There is no step in their day where it becomes a PDF.
+
+### The ask
+
+**Accept image input on `/items/parse`** — `.jpg`, `.png`, `.heic`, one or
+more pages — and return the same `ParseResponse` shape, so the whole mapping
+→ preview → import flow is unchanged and the frontend adds a file filter and
+nothing else.
+
+Specifics worth settling in your answer:
+
+1. **Multi-page.** This document was two photographs of two sides. Either take
+   several files in one `parse` call and return one row set, or tell us to
+   call `parse` per image and concatenate client-side — but say which, because
+   a table that continues across a page break (BEDROOM #2's header is on page
+   1 and its rows are on page 2) parses differently depending on the answer.
+2. **`format`** currently enumerates `pdf | csv | xlsx | xls`. Presumably
+   `image`, but it is a public field and we will render whatever you pick.
+3. **`likely_heading` matters more here, not less.** This page is nothing but
+   section headings — six room names and six "Room subtotal" rows, plus a
+   "TOTAL ESTIMATED REPLACEMENT VALUE" line. The subtotals are the dangerous
+   ones: unlike a bare heading they carry a dollar figure, so a parser that
+   misses them files $3,900 twice. Flag all of them; we pre-select them for
+   removal and the adjuster confirms (rule 24d).
+4. **A value column is not a purchase price, and should not be mapped as one
+   silently.** If `suggested_mapping` can carry a price at all, we need to
+   know what the import then does with it — does it skip pricing for that row,
+   or price it anyway and leave the stated value beside it? The owner's whole
+   reason for feeding this document in is that the values on it are better
+   evidence than a comp search would be, so the honest answer is probably "use
+   it as the RCV and mark the basis manual" — but that is a valuation
+   decision, not ours to make (rule 20), and the OWNER has to say so in your
+   session. Not relayed here.
+5. **Cost and failure.** OCR on a phone photo of a printed table is the easy
+   case, but a handwritten list is not. If confidence is low we would rather
+   have rows flagged than dropped, same as everywhere else (rule 21).
+
+### What we have done in the meantime
+
+The Add receipts screen now says, when a file comes back `not_a_receipt`, that
+a written inventory or replacement-value statement belongs in **Import a
+written inventory**, and that it takes a PDF, CSV or spreadsheet. That turns a
+dead end into a detour, which is better than nothing and worse than reading
+the photograph.
+
+---
+
 ## 34. A multi-item receipt mostly lands in manual — and that is the feature
 
 **Status:** new, 2026-12-03. Owner, testing the two intake paths against the

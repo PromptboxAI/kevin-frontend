@@ -95,6 +95,29 @@ export default function AddReceiptsPage() {
     () => batches.flatMap((b) => b.data?.receipts ?? []),
     [batches],
   )
+  /*
+   * "Not a receipt" is usually a WRITTEN INVENTORY, and it has its own door.
+   *
+   * Owner, 2026-12-03, after photographing a signed "Furniture Replacement
+   * Value Statement" -- 15 custom pieces, room by room, with a replacement
+   * value against each -- and dropping it here: "can we not pick up those
+   * different line items and add them each as a line item? we did that on
+   * homedepot receipts for past claim."
+   *
+   * The reader was right to decline it. A Home Depot receipt is a purchase:
+   * a store, a date, a paid price. A replacement-value statement is an
+   * estimate written for the claim, and reading it as a purchase would file
+   * somebody's opinion of a price as a thing the insured paid.
+   *
+   * But "Not a receipt, nothing added" was the end of the road, and it is
+   * not -- rule 24's written-import path exists for exactly this document
+   * and prices it the same way a photographed item prices. So say which door.
+   */
+  const notReceipts = useMemo(
+    () => receipts.filter((r) => r.status === 'not_a_receipt').length,
+    [receipts],
+  )
+
   const batchError = batches.find((b) => b.error)?.error
 
   /** When every batch has finished, the worksheet's rows are stale. Refresh once per finish. */
@@ -424,6 +447,23 @@ export default function AddReceiptsPage() {
                   <span>
                     {zipJunk} {zipJunk === 1 ? 'file' : 'files'} inside the .zip skipped — not a
                     receipt, or OS junk the archive carried along.
+                  </span>
+                </div>
+              ) : null}
+
+              {notReceipts > 0 && totals.finished ? (
+                <div className="k-skipline">
+                  <Icon d={I.info} size={13} />
+                  <span>
+                    {notReceipts === 1 ? 'One file is' : `${fmtInt(notReceipts)} files are`} not a
+                    purchase receipt. If it is a written inventory, an appraisal or a
+                    replacement-value statement — a list of items with a value against each —
+                    bring it in through{' '}
+                    <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}/import`}>
+                      Import a written inventory
+                    </Link>
+                    , which reads every row as its own line item. It takes a PDF, CSV or
+                    spreadsheet, so photograph-to-PDF the pages first.
                   </span>
                 </div>
               ) : null}
