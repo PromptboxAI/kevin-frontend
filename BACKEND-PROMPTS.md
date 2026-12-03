@@ -26,6 +26,73 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 37. The photo export drops the receipt — and the receipt IS the source
+
+**Status:** new, 2026-12-03. Owner, looking at a photo export of a
+receipt-built claim where every tile read **"Photo unavailable"**:
+
+> *"if we upload a receipt we need to show it on photo export not photo
+> unavailable, it eliminates the source of truth, since we aren't also
+> including a source link for these items"*
+
+**He is right, and the second clause is the whole argument.** This is not a
+cosmetic gap. `FRONTEND.md` §5e is explicit that a receipt line carries
+`valuation_basis: "receipt"`, `alternative_sources: []` and **no Source
+Link** — *"the receipt image is the source"*. On every other line the Source
+Link answers "where did this number come from". On a receipt line the only
+answer is the image. Leave it out of the photo export and the document says a
+PROX XS-RANEFOUR case is worth $387.54 and offers nothing at all for why —
+on a file that goes to a carrier.
+
+### What we think is happening
+
+`photo_packet.fetch_prints` → `_print_from_bytes` opens the stored bytes with
+`PIL.Image.open`, and **PIL cannot decode a PDF.** The decode raises, the
+helper returns `None`, and `export.py` prints the "Photo unavailable" cell.
+A receipt is very often a PDF — §5e says so itself, and the frontend carries
+`ReceiptPdfTile` and `isPdfUrl` precisely because a signed receipt URL serves
+`application/pdf`.
+
+The same root cause bit us one layer up today: the processing feed rendered a
+PDF receipt into an `<img>` and drew the browser's broken-image glyph. We
+fixed our side (`a685b59`) — it now shows the Kevin mark — but a placeholder
+is the right answer for a 36px feed tile and the WRONG answer for a
+carrier-facing export, where the page exists to show the evidence.
+
+**Please confirm the cause before building.** The claim is
+receipt-built and we cannot see the stored files. If the receipts were JPEGs
+and PIL decoded them fine, the fault is elsewhere — the photos are clearly
+being FOUND (each line got a tile and a caption), so whatever failed happened
+at decode or download, not at selection.
+
+### The ask
+
+**Render a PDF receipt into the photo export.** First page at the tile's
+size is enough — nobody needs page 2 of an order confirmation in a grid, and
+a one-page render keeps the existing `Print` shape so nothing downstream
+changes. `pypdf` is already a dependency for `/items/parse`, though it does
+not rasterise; `pdf2image`/`poppler` or PyMuPDF would, and which one you want
+to take on is yours to judge.
+
+If rasterising is too much to carry, the fallback that still satisfies the
+owner's point is **a cell that names the receipt and its store and date**
+rather than "Photo unavailable" — e.g. *"Receipt · Amazon · 11/03/2024"* —
+so the document at least states that evidence exists and what it is. That is
+worse than the image and much better than a blank grey box that reads as a
+missing file.
+
+### Two smaller things on the same page
+
+- **"Photo unavailable" is the wrong words even when it is right.** It reads
+  as a Kevin failure. For a line that never had a photograph, *"No photo on
+  this line"* is what is true.
+- **`contents=photos` 409s when no line has a photo.** A claim built entirely
+  from PDF receipts has photos linked but none renderable, so it builds a PDF
+  of grey boxes rather than refusing. Whatever you do above, that case should
+  end in either a real document or an honest refusal, not this.
+
+---
+
 ## 36. An order total filed as `rcv` is taxed twice — LIVE, on the Hansen claim
 
 **Status: CONFIRMED by the backend the same day, and narrower than this prompt
@@ -62,6 +129,15 @@ so does correcting the 274 existing lines. Nothing has been changed.
 item; on a one-item card the order total is the only price there and the model
 files it anyway. So flag it (`receipt_unreadable`) rather than file it — which
 means a reader-prompt or schema change, and that needs the owner.
+
+**DECIDED 2026-12-03, owner: “we aren't touching hansen.”** The 274 existing
+lines stay as they are — no re-flagging, no clearing, no backfill. That closes
+the correction question; it does NOT close the reader fix, which is a separate
+decision still sitting with him (their open item 42). Note what the decision
+leaves standing: the claim has a **NULL tax rate**, so nothing is double-taxed
+today, and the day a rate lands on it the double count appears across all 405
+lines. If that claim is ever going to be exported to a carrier, that is the
+moment to revisit this.
 
 Original ask, 2026-12-03. **Found in the backend's reply to prompt 34, where it
 appears as an aside**, and it is not an aside. Raised with them the same hour.
