@@ -599,6 +599,34 @@ export default function StagingPage() {
    */
   const isProcessed = data?.status === 'processed'
 
+  /*
+   * "Nothing in this upload" has to EARN the right to say so.
+   *
+   * A session that has just been created legitimately reports 0 photos for a
+   * moment while the rows land, so showing the empty screen on the first
+   * answer made the upload flow flash it and then jump into grouping --
+   * owner, after going straight from Add photos to staging: "the screen
+   * shifted to the new nothing to upload screen and then jumped into the
+   * group and stage photos page."
+   *
+   * A wrong screen shown confidently for a second is worse than a plain one
+   * shown for two, so emptiness now has to HOLD for a few polls before it is
+   * believed. Any photo arriving resets it immediately -- the flag only ever
+   * delays bad news, never good.
+   */
+  const EMPTY_GRACE_MS = 9000
+  const zeroPhotos =
+    session.isSuccess && !!data && !isProcessed && (data.photo_count ?? 0) === 0
+  const [emptyHeld, setEmptyHeld] = useState(false)
+  useEffect(() => {
+    if (!zeroPhotos) {
+      setEmptyHeld(false)
+      return
+    }
+    const id = setTimeout(() => setEmptyHeld(true), EMPTY_GRACE_MS)
+    return () => clearTimeout(id)
+  }, [zeroPhotos])
+
   /**
    * HOW MANY PHOTOS ARE LEFT TO READ -- the server's own figure.
    *
@@ -797,12 +825,7 @@ export default function StagingPage() {
    * and empty, and the worksheet's open-into-staging rule then sent the
    * adjuster here with nothing to do.
    */
-  const sessionEmpty =
-    session.isSuccess &&
-    !!data &&
-    data.status !== 'processed' &&
-    (data.photo_count ?? 0) === 0 &&
-    groups.length === 0
+  const sessionEmpty = zeroPhotos && emptyHeld && groups.length === 0
 
   if (sessionEmpty) {
     return (
@@ -1192,6 +1215,20 @@ export default function StagingPage() {
           * A phase's clock is its own, which is what the owner asked for after
           * a single timer left him unable to tell what it was counting.
           */}
+        {/* The grace window from above, given something to say. Without this
+            the page sits on a row of zeros while the session's photos
+            register -- honest, but it looks like a dead screen. */}
+        {zeroPhotos && !emptyHeld ? (
+          <section className="k-set-card" style={{ marginBottom: 14 }}>
+            <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="k-spinner" aria-hidden="true" />
+              <span style={{ fontSize: 13, color: 'var(--k-fg-2)' }}>
+                Waiting for the upload to land…
+              </span>
+            </div>
+          </section>
+        ) : null}
+
         {!isProcessed &&
         (data?.photo_count ?? 0) > 0 &&
         (readLeft > 0 || groups.length === 0) ? (
