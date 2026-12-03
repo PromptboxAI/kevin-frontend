@@ -5,6 +5,7 @@ import AppHeader from '../components/AppHeader'
 import ClaimMissing from '../components/ClaimMissing'
 import { I, Icon } from '../components/Icon'
 import { ApiError, api, retryUnlessMissing } from '../lib/api'
+import { fmtInt } from '../lib/format'
 import { getReceiptBatch, uploadReceipts } from '../lib/receipts'
 import {
   RECEIPTS_ACCEPT,
@@ -440,17 +441,52 @@ export default function AddReceiptsPage() {
               ) : null}
             </div>
 
+            {/*
+              * THE SAME BAR THE PHOTO UPLOAD USES, for the same reason.
+              *
+              * This was a bare "Open worksheet" link with a sentence beside
+              * it, while Add photos ends on a sticky bar that counts what it
+              * has ("86 photos ready") and puts the next step on the right.
+              * Two upload screens in the same product should finish the same
+              * way -- owner, 2026-12-03: "lets maintain consistency through
+              * different upload experiences".
+              *
+              * The headline counts RECEIPTS because that is what the adjuster
+              * handed over; the line under it counts LINES, because that is
+              * what they got. Those numbers differ on every multi-item
+              * receipt and conflating them would hide the gap.
+              */}
             {batchIds.length ? (
-              <div style={{ display: 'flex', gap: 10, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Link className="k-btn k-btn--lg" to={worksheet}>
-                  Open worksheet →
-                </Link>
-                {!totals.finished ? (
-                  <span style={{ fontSize: 12, color: 'var(--k-fg-4)' }}>
-                    You can leave this page. Reading carries on, and the lines appear on the worksheet
-                    as it finishes.
-                  </span>
-                ) : null}
+              <div className="k-intake-stickybar">
+                <div className="k-intake-stickybar-in">
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--k-fg)' }}>
+                      {!totals.finished
+                        ? `Reading receipts: ${fmtInt(totals.done)} of ${fmtInt(totals.total)}`
+                        : totals.lines === 0
+                          ? 'No lines were added'
+                          : `${fmtInt(totals.total)} ${totals.total === 1 ? 'receipt' : 'receipts'} read`}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--k-fg-4)', marginTop: 2 }}>
+                      {totals.lines === 0 && totals.finished
+                        ? totals.failed
+                          ? `${fmtInt(totals.failed)} couldn’t be read — check them above`
+                          : 'Nothing on these could be read as a purchase'
+                        : [
+                            `${fmtInt(totals.lines)} ${totals.lines === 1 ? 'line' : 'lines'} on the worksheet`,
+                            totals.flagged ? `${fmtInt(totals.flagged)} need review` : '',
+                            totals.failed ? `${fmtInt(totals.failed)} couldn’t be read` : '',
+                            !totals.finished ? 'you can leave this page — reading carries on' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                    </div>
+                  </div>
+                  <div style={{ flex: 1 }} />
+                  <Link className="k-btn k-btn--lg" to={worksheet}>
+                    Go to worksheet →
+                  </Link>
+                </div>
               </div>
             ) : null}
           </section>

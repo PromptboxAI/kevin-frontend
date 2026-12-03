@@ -19,6 +19,163 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 34. A multi-item receipt mostly lands in manual — and that is the feature
+
+**Status:** new, 2026-12-03. Owner, testing the two intake paths against the
+same purchases: *"images works better for multi item purchases because it
+finds each item, receipts has issues and sends most to manual"*, and then
+*"multi items per order have to run through image, not receipt."*
+
+**That second sentence is a workaround being promoted to a rule, which is why
+this ask exists.** It is a fair reading of today's behaviour and the owner is
+entitled to route around a defect. But it inverts what the receipts path is
+for, and the cost of leaving it standing is higher than it looks.
+
+### Why routing multi-item receipts to the photo path is a bad trade
+
+- **A receipt's price is the best provenance we will ever have for that
+  item.** It is what the insured actually paid, printed, dated. The photo
+  path throws it away and searches for a comp instead. We would be replacing
+  a fact with an estimate.
+- **Rule 1 caps the photo path at one item per photo.** A receipt listing
+  eleven items photographed as one image yields at most ONE line. To get
+  eleven you would need eleven photographs of items the insured no longer
+  has — which is the exact situation receipts exist to answer.
+- **It costs money.** Receipt lines are free and never count against the
+  plan; photo lines cost ~$0.08 each and consume the allowance (rule 9).
+  Telling adjusters to use the photo path bills them for the privilege of
+  avoiding a bug.
+- **It makes our own guidance wrong.** The new step-03 chooser tells the
+  adjuster that receipts mean *"the printed price becomes the price, nothing
+  is searched"*, and the Add receipts page promises every item on each
+  receipt becomes a line. If a multi-item receipt mostly lands in manual, we
+  are routing people into a disappointment we wrote the signpost for.
+
+### What we need from you
+
+**How is a multi-item receipt expected to behave, and what is actually
+happening?** `read_receipt_task` produces N lines per receipt and marks some
+`flagged`, so multiple items per receipt is clearly the intent. The question
+is where it is failing:
+
+1. Is the **reader** returning fewer lines than the receipt holds — missing
+   rows outright?
+2. Is it returning the lines but **flagging** most of them, so they arrive
+   needing a human?
+3. Is it returning lines whose **description is too thin to price**, so they
+   fall to `needs_manual` downstream (rule 12) rather than at read time?
+
+Those have different fixes and the UI should say different things about each.
+
+### What would make it diagnosable from our side
+
+Right now a batch reports `lines`, `flagged`, `failed` and a per-receipt
+`status`. What it cannot tell us is **how many items the receipt APPEARED to
+contain versus how many became usable lines**. If the reader knows it saw 11
+line rows and could only use 3, that number is worth returning — the Add
+receipts screen could then say so plainly instead of quietly producing 3
+lines from an 11-item order, which is the silent-loss shape rule 21 exists to
+prevent.
+
+### Worth knowing about the source material
+
+The owner asked specifically about Walmart. The two formats are not alike and
+should probably be measured separately:
+
+- **An online order confirmation** (Amazon, Walmart.com, Dick's) carries full
+  product names and is the fair comparison to the photo path.
+- **An in-store till receipt** carries abbreviated descriptions —
+  `GV WHL MILK`, `MAINSTAYS 5PC` — and is the worst case in the category.
+  There may genuinely not be enough text to identify a product, in which case
+  **manual is the correct answer** and the UI should say why rather than
+  imply the reader failed.
+
+If the in-store case is unfixable, that is a legitimate finding and we will
+write it into the chooser. What we should not do is tell adjusters to pay for
+the photo path to work around an order confirmation we ought to be able to
+read.
+
+---
+
+## 33. Deleting a receipt line — what becomes of its `staging_photos` row?
+
+**Status:** new, 2026-12-03. Owner, after uploading a set of Dick's Sporting
+Goods receipts and deleting the lines when they did not come out right:
+*"it automatically brought me back to group and stage photos and reading
+photos... this is a bug."*
+
+### What he saw
+
+Group & stage, reached without asking for it, reporting **0 photos, 0 sets,
+0 of everything** — and underneath it a live progress card: *"Reading
+photos — 0 of 0 read"* beneath a moving bar with a clock counting up, and
+*"Grouping into sets — 42s so far"* on a row that also said *"Starts once
+every photo has been read."*
+
+**Both frontend faults are fixed** (`9b5f7d4`): the worksheet's
+open-into-staging rule fired on every render rather than once, so with no
+items the worksheet became unreachable; and a session holding zero photos
+fell through to the full grouping surface, where `readingDone` requires
+`photo_count > 0` and therefore never came true. Neither is yours. **This ask
+is about what put a claim into that state.**
+
+### What I verified in your code, so we are not guessing together
+
+- `POST /v1/claims/{id}/receipts` does **not** create a staging session. It
+  stores evidence and enqueues `read_receipt_task`.
+- `read_receipt_task` **does** insert a `staging_photos` row per line —
+  `item_id` set, `status: "promoted"`, **no `session_id`** — and points the
+  item's `primary_photo_id` at it, so the item panel can show the receipt.
+  That is sound, and the rule-23 worry ("receipts must not enter staging")
+  does not apply: with no `session_id` those rows cannot inflate a session.
+- `_session_response` counts `staging_photos` by `session_id`, so a session's
+  `photo_count` genuinely cannot see them.
+
+**So I could not pin the mechanism, and I am not going to invent one.** The
+page displayed `photo_count: 0` while the redirect had just fired on
+`photo_count > 0`, which from here looks like the two reads disagreeing —
+plausibly a cached session from an earlier upload on that claim, since the
+frontend holds the staging read for 15s. That would be entirely ours.
+
+### The question, which is worth answering either way
+
+**When a `claim_item` created from a receipt is deleted, what happens to its
+`staging_photos` row?** Three possibilities and they are not equally tidy:
+
+1. It is deleted with the item — nothing to discuss.
+2. `item_id` is nulled — the row is now a stored photo belonging to no item
+   and no session. It is invisible to `_session_response`, but it is still a
+   `staging_photos` row on the claim, and `claim_row.staging_photo_count`
+   (exposed on `ClaimSummary` as `staging_photo_count`) may well still count
+   it. If anything reads that as "waiting to be grouped", this is the bug.
+3. It is orphaned with `item_id` pointing at a row that no longer exists —
+   the same, plus a dangling reference.
+
+If it is 2 or 3, two consequences follow regardless of the redirect. The
+evidence file stays in storage and keeps billing against the account's pool
+(rule 19), with nothing on any screen accounting for it. And a re-upload of
+the same receipt will hit the **dedup** read, which selects `image_hash` from
+`staging_photos` where `item_id` **is not null** — so an orphan with a NULL
+`item_id` would not block a re-upload, but an orphan that kept its `item_id`
+**would**, and the adjuster could not re-add a receipt whose line they had
+just deleted. That second one is the sharper problem: a delete the adjuster
+can't undo by re-uploading.
+
+### What would help most
+
+Say which of the three it is. If it is 1, close this. If it is 2 or 3,
+the behaviour we want is the one rule 15 already implies — it is the
+customer's data and a delete is a delete: drop the `staging_photos` row and
+its stored object with the line, so a receipt can always be uploaded again.
+
+### Not asked for
+
+Any change to receipts writing `staging_photos` at all. The row is how the
+item panel shows the receipt image, which is right, and `status: "promoted"`
+with no `session_id` already keeps it out of staging by construction.
+
+---
+
 ## 32. No way to abandon an upload once it is in staging
 
 **Status:** new, 2026-12-02. Owner, after putting a zip of Amazon order
