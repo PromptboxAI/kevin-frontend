@@ -80,6 +80,91 @@ starting new ones", not "cancel".
 
 ## 31. A second .xlsx layout: the XactContents Import Template
 
+### SHIPPING DECISION 2026-12-02 — no licence, so we ship the conservative file
+
+Owner: *"we don't have access to XactContents so we need to pick a lane."*
+There is no Xactimate licence in the building, the five-minute import test
+cannot be run, and the three open questions cannot be answered before we ship.
+So they are **decided by risk, not by evidence**, and this section is what to
+build. Every one of them is reversible the day someone runs the test.
+
+A note on the evidence, because it will be re-litigated otherwise. A research
+summary circulated claiming XactContents requires `.xlsx`, stops reading at
+the first blank row, requires a unit-of-measure column, and fails the import
+if the layout is altered. **I read the two Xactware pages it cited. They
+support none of those four claims.** The file-type list it leaned on is for
+report templates and attached documents, not a contents import; the import
+article never names an extension, never mentions blank rows, never mentions
+extra columns, and lists no columns at all. A third citation was *our own*
+docs page. Xactware's only stated requirement is: *"At the very least, make
+sure an item description is entered for each item."* Treat the rest as
+folklore worth respecting, not as rules.
+
+Two things the import article DOES say, both useful:
+
+- *"If you include a dollar value in the Cost to Replace Pre-Tax (each)
+  column, the value is shown in both the Reported Cost and Unit Price
+  columns."* Column **I** is what XactContents consumes. It says nothing
+  about reading column J, which suggests XactContents extends unit price by
+  quantity itself — so J may not be imported at all.
+- *"To organize information by room... XactContents automatically creates a
+  group for each room."* It creates a group from the name it finds rather
+  than matching a fixed set, which leans toward free-text rooms being safe.
+
+#### The lane
+
+**1. Ship THEIR `.xlsm`, their file as the base.** Load the committed
+template, fill cells, save. Do not convert to `.xlsx`, do not rebuild the
+workbook from scratch. Converting strips `vbaProject.bin` and changes the
+container for no verified gain, and an importer that refused `.xlsm` would be
+refusing the format of its own handout. Byte-for-byte identical except the
+cells we fill is the least we can possibly change.
+
+**2. Columns A–J only. NO column K.** The Source Link stays off this file.
+It is the one change with an unbounded downside — a refused import lands on
+the adjuster, not on us — and the provenance already has a zero-risk home:
+this export is additive, so our own .xlsx or PDF travels alongside and carries
+the Source Link by design. `lastCol` reads row 8, so a K8 header would not be
+invisible either. Revisit if the test ever says it is safe.
+
+**3. Keep their formulas AND patch the cached values.** ~15 lines, verified,
+and invisible if it turns out to be unnecessary. The failure it prevents is a
+file that imports with no money in it, silently. Asymmetric payoff: cheap
+insurance against a catastrophic, quiet failure.
+
+**4. Rooms pass through as the adjuster typed them.** Owner's call, and the
+import article's "creates a group for each room" supports it. No mapping
+table.
+
+**5. Rows contiguous from 9, tail cleared to 5008.** The stop-at-first-blank
+claim has no primary source, but honouring it costs nothing: never leave a gap
+between items, and clear A–J below the last line written so a positional
+reader cannot find 5,000 pre-numbered empty rows.
+
+**6. THE SAFETY NET, and the reason the rest of this is affordable.** Ship one
+line of copy beside the download:
+
+> *If Xactimate won't take the file, open it in Excel and save it once, then
+> import again.*
+
+That is not a disclaimer, it is a genuine fix for the entire category of risk
+here. Every file XactContents has ever successfully ingested was written by
+Excel; ours is written by a library. Opening and saving once in Excel
+normalises the container natively and writes every cached value — it converts
+our third-party file into an Excel file. One adjuster action neutralises
+extension quirks, metadata stripping and uncalculated formulas in a single
+step, without us having to guess which of them is real.
+
+#### What to re-open the day someone has a licence
+
+Import a two-row file and check, in this order: does it take the `.xlsm`;
+does the money land from column I alone or does J matter; does an off-list
+room name import; does a Source Link in K break it. The first three decide
+whether items 1, 3 and 4 above were over-cautious; the fourth is the only one
+that would add a feature.
+
+---
+
 ### OWNER'S RULING 2026-12-02 — fill two columns, leave their sheet alone
 
 Owner, in order, and the second message reverses the first — build the
