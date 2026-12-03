@@ -80,6 +80,87 @@ starting new ones", not "cancel".
 
 ## 31. A second .xlsx layout: the XactContents Import Template
 
+### OWNER'S RULING 2026-12-02 — static dump, our rooms, money exact
+
+Three decisions, and they settle the amendment below. Owner: *"should we
+ignore their formulas, I think we would want to just data dump our items into
+their template for ease of use. I don't think we would break anything if we
+add our rooms. We need to make sure money goes in correctly."*
+
+**1. Write STATIC VALUES over their formulas — including column J.** The file
+we produce carries no formula we did not author, and we author none. This is
+rule 2b applied to someone else's template, and it deletes the cached-value
+risk outright: a reader that never recalculates sees the same numbers as one
+that does.
+
+> **I was wrong about the lock, and told the backend so.** I said writing J
+> would mean unprotecting their sheet. It does not. Sheet protection is a
+> flag Excel's UI honours; a file writer ignores it. **Verified** against the
+> real template: openpyxl wrote 1899.99 into the locked J9, the sheet came
+> back still protected, all 5 data validations intact, `vbaProject.bin`
+> still present with `keep_vba=True`.
+
+The one real consequence, which is correct for an export and worth stating
+anyway: **the sheet no longer self-updates.** Edit a quantity in Excel and the
+total will not follow, because there is nothing left to recalculate. Same
+property our own .xlsx has had all along — an export is a snapshot of what the
+web UI produced, not a live model.
+
+**2. Write OUR room names through. No mapping table.** Their `ROOMS` list is a
+UI dropdown, and a data validation constrains TYPING in Excel — it does not
+reject a value written into the file. **Verified:** "Kevin's workshop" wrote
+into B10 and read back intact, validations still on the sheet.
+
+What stays unverified is whether the IMPORTER cares, and that is the owner's
+risk to take knowingly: it goes in the five-minute licensed test with the
+other two open questions. If it turns out to reject off-list rooms, the
+fallback is already obvious — snap the ones that match their spelling
+("Living Room" → "Living") and blank the rest — and nothing is lost either
+way, because our own .xlsx travels alongside and carries the real room.
+
+**3. The money, exactly.** Their sheet wants the INPUT to a valuation, and our
+numbers are a finished one, so only two money fields cross over and both are
+PRE-TAX:
+
+| Cell | Write | Never |
+|---|---|---|
+| I (Cost to Replace Pre-Tax, each) | `rcv` — per-unit, pre-tax | `rcv_total_incl` (carries tax), `acv` |
+| J (Total Cost) | `round(rcv × quantity, 2)` | `rcv_total_incl`, `acv_total_incl` |
+| I7 (Total Estimated Replacement Cost) | the sum of the J values AS WRITTEN | our claim total (tax-inclusive AND depreciated) |
+
+Three details that decide whether the number is right:
+
+- **Round per line, then sum — not sum then round.** Their own formula is
+  `=ROUND(F*I,2)` per row and `=SUM(J9:J5008)` over the results, so matching
+  that order makes our I7 identical to the figure their sheet would have
+  produced. Summing first and rounding once can differ by cents on a long
+  claim, and a cent of disagreement on a carrier document is a phone call.
+- **Tax, % depreciation, $ depreciation and ACV go NOWHERE.** They have no
+  columns for them and apply their own on import. Putting a tax-inclusive
+  figure in I or J overstates every line.
+- **An unpriced line writes BLANK, never 0.00** (rule 12: `needs_manual` rows
+  arrive with `rcv` null, render blank, contribute 0 to totals). It takes no
+  part in the I7 sum. Their own formula agrees — it emits `""` rather than 0
+  when `F*I` is not positive.
+
+#### Two traps the write test turned up, both easy to ship by accident
+
+**`ws.cell(row, column, value=None)` DOES NOT CLEAR A CELL.** openpyxl only
+assigns when the value is not None, so that call leaves whatever was there.
+On this template what was there is a live formula — our "blank" unpriced row
+came back still holding `=IF(F11*I11 > 0,ROUND(F11*I11,2),"")`. Use
+`ws.cell(row, column).value = None`.
+
+**The unused rows must be cleared, all the way to 5008.** Every data row ships
+pre-numbered in column A (1…5000) and pre-loaded with the J formula. Write 57
+lines and the other 4,943 are still numbered and still carry formulas. The
+workbook itself copes — `lastRow` keys off column E — but a positional reader
+walking the declared dimension (`A1:Z5008`) would find 5,000 rows where we
+meant 57. Clear A..J on every row below the last one written. **Verified:**
+clearing leaves protection, validations and macros intact.
+
+---
+
 ### AMENDED 2026-12-02 — a fresh copy was pulled from a live install
 
 The owner re-downloaded the template from Xactimate. It is in the repo at
