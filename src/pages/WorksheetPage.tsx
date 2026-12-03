@@ -951,18 +951,35 @@ export default function WorksheetPage() {
 
   /**
    * Photos uploaded but never processed. With nothing on the worksheet yet,
-   * the claim opens straight into Group & stage -- a blank worksheet is not
+   * the claim OPENS straight into Group & stage -- a blank worksheet is not
    * where that work continues (owner, 2026-09-19). With lines already here,
    * an alert says photos are waiting and links back.
+   *
+   * ONCE PER CLAIM PER TAB, and that is the whole point of the ref.
+   *
+   * It used to fire on every render of a claim with no items, which turned a
+   * helpful first-open into a cage: delete the last line and the worksheet
+   * became unreachable, because every attempt to open it bounced straight
+   * back to staging. The owner hit it by uploading receipts, deleting the
+   * lines when they did not come out right, and being thrown into Group &
+   * stage -- a surface that had nothing to show him and could not finish.
+   *
+   * Opening into staging is an answer to "where was I", so it is worth
+   * exactly one redirect. After that the adjuster has said where they want
+   * to be by navigating here, and we do not argue.
    */
   const navigate = useNavigate()
   const staged = usePendingStaging(claimId, !isSample)
   const nothingProcessed = claim.data?.item_count === 0
+  const bounced = useRef<string | null>(null)
   useEffect(() => {
+    // `loaded` matters: acting on an empty cache would redirect on a guess.
+    if (!staged.loaded || bounced.current === claimId) return
     if (staged.waiting > 0 && nothingProcessed) {
+      bounced.current = claimId
       navigate(`/claims/${encodeURIComponent(claimId)}/staging`, { replace: true })
     }
-  }, [staged.waiting, nothingProcessed, claimId, navigate])
+  }, [staged.loaded, staged.waiting, nothingProcessed, claimId, navigate])
   const filterCount = (status ? 1 : 0) + (review ? 1 : 0)
   /** How many rows are waiting on a description, for the filter's own label.
    *  NOT `undescribed` -- that name is already an import from deferred-rules. */

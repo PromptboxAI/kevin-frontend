@@ -115,7 +115,11 @@ function PhaseRow({
         )}
         <span style={{ fontSize: 13, fontWeight: state === 'active' ? 600 : 500 }}>{label}</span>
         <span style={{ flex: 1 }} />
-        {clock ? (
+        {/* A phase that has not STARTED has no elapsed time to report. The
+            clock is per-phase but was drawn on every row, so "Grouping into
+            sets" sat at 'wait', said "Starts once every photo has been read",
+            and claimed 42s so far directly beside it. */}
+        {clock && state !== 'wait' ? (
           <span className="k-mono" style={{ fontSize: 11, color: 'var(--k-fg-4)' }}>
             {clock}
           </span>
@@ -715,7 +719,8 @@ export default function StagingPage() {
   /* One ticking clock for every phase row. It has to outlive extraction --
      grouping has no progress of its own, so its elapsed time is the only thing
      on that row that moves. */
-  const ticking = isReading || (!isProcessed && groups.length === 0)
+  const ticking =
+    isReading || (!isProcessed && groups.length === 0 && (data?.photo_count ?? 0) > 0)
   useEffect(() => {
     if (!isReading) setReadSince(null)
     else setReadSince(Date.now())
@@ -770,6 +775,54 @@ export default function StagingPage() {
             <Link to={`/claims/${encodeURIComponent(claimId)}/add-photos`} className="k-btn">
               Add photos
             </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  /*
+   * A session that EXISTS but holds no photos.
+   *
+   * 404 was handled; this was not, so an empty session fell through to the
+   * whole grouping surface with every counter reading 0 -- and worse, the
+   * phase card ran. `readingDone` requires `photo_count > 0`, so with no
+   * photos the Reading row can never finish: it sat 'active' forever,
+   * announcing "0 of 0 read" under a moving bar with a clock counting up.
+   * The screen said work was under way on an upload that did not exist.
+   *
+   * Reached by uploading RECEIPTS and then deleting the lines they produced:
+   * receipts never belong in staging (they are not photographs to identify,
+   * they are already line items), but the session they leave behind is real
+   * and empty, and the worksheet's open-into-staging rule then sent the
+   * adjuster here with nothing to do.
+   */
+  const sessionEmpty =
+    session.isSuccess &&
+    !!data &&
+    data.status !== 'processed' &&
+    (data.photo_count ?? 0) === 0 &&
+    groups.length === 0
+
+  if (sessionEmpty) {
+    return (
+      <div className="k-intake">
+        <AppHeader />
+        <div className="k-intake-body">
+          <div className="k-empty">
+            <h2>Nothing in this upload</h2>
+            <p>
+              No photos reached this staging session, so there is nothing to group. Receipts and
+              written lists skip staging — they go straight to the worksheet.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <Link to={`/claims/${encodeURIComponent(claimId)}/add-photos`} className="k-btn">
+                Add photos
+              </Link>
+              <Link to={`/claims/${encodeURIComponent(claimId)}`} className="k-btn k-btn--ghost">
+                Back to the worksheet
+              </Link>
+            </div>
           </div>
         </div>
       </div>
@@ -1139,7 +1192,9 @@ export default function StagingPage() {
           * A phase's clock is its own, which is what the owner asked for after
           * a single timer left him unable to tell what it was counting.
           */}
-        {!isProcessed && (readLeft > 0 || groups.length === 0) ? (
+        {!isProcessed &&
+        (data?.photo_count ?? 0) > 0 &&
+        (readLeft > 0 || groups.length === 0) ? (
           <section className="k-set-card" style={{ marginBottom: 14 }}>
             <div className="k-set-card-hd">Getting your photos ready</div>
             <div
