@@ -12,6 +12,13 @@ travel; permission does not.
 Mark an entry **SENT** when relayed, and **DONE** when the backend ships it, so
 nothing gets asked twice and nothing quietly falls off.
 
+**Relayed 2026-12-03 to `kevin-backend-fe`:** 28, 32, 34, 35 — one batch,
+substance inline, since that session is in the other repo and cannot read this
+file. 28 was flagged as UNSHELVED and needing the owner twice over (the
+unshelving itself, and the quota decision taken on 11-23 about a feature he
+then parked). 32 carried the correction that clustering is NOT pre-Vision. The
+message restated that it carries no approval.
+
 **Relayed 2026-10-07 to `kevin-backend-48`:** 13, 17, 18, 19, 20, 21 — sent as
 one batch with the substance inline, since that session is in the other repo
 and cannot read this file. 13 and 20 were flagged as the two that are wrong on
@@ -318,12 +325,26 @@ the count stated, and no silent path to it.
 
 ### What makes this urgent-ish rather than cosmetic
 
-Nothing is charged — clustering is pre-Vision, and quota is spent at Process
-per item produced, so an abandoned session costs no money and (rule 22e) does
-not inflate the claim's photo or item counts. **But it does consume storage**
-(rule 19, the standing cost), and more to the point the adjuster is left
-watching a job they know is wrong finish, with the only exit being "never
-press the button". That is a bad place to leave someone.
+**CORRECTION, 2026-12-03 — this section originally said "nothing is charged,
+clustering is pre-Vision". That is wrong, and it understated the ask.**
+`services/vision_cluster.py` builds an Anthropic client and calls
+`messages.create` with the images, to partition a candidate into item /
+context / duplicate groups. The adjuster's QUOTA is untouched — that counter
+records items produced and nothing is produced until Process — but Kevin is
+paying a vision model per photo while the adjuster watches a job they already
+know is wrong. The 40-screenshot batch that prompted this was billed to us for
+a grouping nobody would ever use.
+
+So the ask is stronger than first written: a discard that fires DURING
+clustering stops real spend, not just an unwanted screen. If killing an
+in-flight job is harder than deleting a finished one, say so and we will take
+the finished case first — but please do not size this as cosmetic, which the
+original wording invited.
+
+It also consumes storage (rule 19, the standing cost), and (rule 22e) an
+abandoned session does not inflate the claim's photo or item counts. The
+adjuster's only exit today is "never press the button", which is a bad place
+to leave someone.
 
 ### Not asked for: cancelling PROCESSING
 
@@ -949,9 +970,39 @@ Extending a link past the file's 7 days is also out; export again instead.
 
 ## 28. A written list that already has prices: import them as the adjuster's price, and search nothing
 
-**Status:** new, 2026-11-23. Owner asked for it. The frontend is built and is
-waiting on this. **One question in it is a billing decision and needs the owner
-in your session** (see "Quota", below).
+**Status: SHELVED 2026-11-23 — UNSHELVED BY THE OWNER 2026-12-03. Live
+again, and he has to confirm it in your session before you build it.**
+
+The history matters, so do not skim it. This was asked on 2026-11-23, then
+**shelved the same day on the backend's advice** — recorded under "Quota"
+below as *"imported rows are not file-priced. The engine prices every row and
+supplies its own Source Link."* That advice is sound for the list it was
+about: a list of ordinary household goods, where the engine prices a dresser
+better than a homeowner's guess at it.
+
+On 2026-12-03 the owner reversed it, unprompted, looking at a document the
+engine cannot price: *"if we list an inventory and it has a price I don't want
+it to go to manual I want the price added... if we can pick up qty,
+description, make model, why would we upload all of that and then drop price
+for no reason."*
+
+The document is a **Furniture Replacement Value Statement** — 15 CUSTOM
+pieces built by a now-retired furniture maker, each with his own estimated
+replacement value, $66,750 in all. There is no comp for a custom 48-inch oak
+bullnose table. The engine would search, find nothing like it, and land every
+row in `needs_manual` — so the adjuster retypes 15 prices that were already
+in the file. That is the case 11-23's advice did not contemplate, and it is
+why the reversal is well-founded rather than a change of mind.
+
+**The frontend half is now SHIPPED** (commit `01e897a`, 2026-12-03) — the
+shelf note said it would stay unshipped, and the owner's instruction that day
+overrode that. It degrades safely: until you ship, a `422` naming these fields
+is caught and explained in words, and every unpriced import works as it does
+today.
+
+**One question in it is a billing decision and needs the owner in your
+session** (see "Quota", below) — as does the unshelving itself. This prompt
+carries no approval for either.
 
 ### The case
 
@@ -1087,6 +1138,8 @@ The frontend does not care which. It shows whatever the preview's
 **SHELVED 2026-11-23, owner, after the backend's advice:** imported rows are
 not file-priced. The engine prices every row and supplies its own Source Link.
 Nothing below was built; the uncommitted frontend price-column work stays unshipped.
+— **REVERSED 2026-12-03 by the owner; see the status block at the top of this
+prompt. The frontend work was shipped that day.**
 
 **DECIDED 2026-11-23, owner: charged like any line.** A file-priced row counts
 toward the allowance (2,000/month on Pro, the 250 lifetime pool on trial), then
