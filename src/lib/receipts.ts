@@ -75,11 +75,22 @@ export async function uploadReceipts(
           continue
         }
         result.unsent.push(...chunk)
+        /*
+         * Say what the SERVER said.
+         *
+         * This printed "The upload failed (HTTP 413)" and dropped
+         * `ApiError.detail`, which on that very status reads "123 receipts in
+         * one upload exceeds the limit of 100. Send them in smaller batches."
+         * The one message that explained the failure was the one thrown away.
+         */
+        const detail = e instanceof ApiError && typeof e.detail === 'string' ? e.detail : ''
         result.error =
           status === 404
             ? 'Receipt upload is not available on the server yet.'
             : e instanceof ApiError
-              ? `The upload failed (HTTP ${status}${e.requestId ? ` · reference ${e.requestId}` : ''}).`
+              ? `${detail || `The upload failed (HTTP ${status})`}${
+                  e.requestId ? ` · reference ${e.requestId}` : ''
+                }`
               : 'The upload failed — check your connection.'
         break
       }

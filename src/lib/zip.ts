@@ -14,6 +14,13 @@ import { BlobReader, BlobWriter, ZipReader } from '@zip.js/zip.js'
 const JUNK = /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|\._)/i
 const IMAGE = /\.(jpe?g|png|webp|gif|heic|heif)$/i
 
+/**
+ * What counts as a receipt inside an archive: the photo set plus PDFs, since
+ * an order confirmation is usually a PDF. Pass it as `keep` -- the default
+ * stays images-only so the photo path is unchanged.
+ */
+export const RECEIPT_IN_ZIP = /\.(jpe?g|png|webp|heic|heif|pdf)$/i
+
 export type ZipProgress = { name: string; read: number; total: number }
 
 export type ZipResult = {
@@ -25,11 +32,12 @@ export type ZipResult = {
 export async function expandZip(
   archive: File,
   onProgress?: (p: ZipProgress) => void,
+  keep: RegExp = IMAGE,
 ): Promise<ZipResult> {
   const reader = new ZipReader(new BlobReader(archive))
   try {
     const entries = (await reader.getEntries()).filter((e) => !e.directory)
-    const wanted = entries.filter((e) => !JUNK.test(e.filename) && IMAGE.test(e.filename))
+    const wanted = entries.filter((e) => !JUNK.test(e.filename) && keep.test(e.filename))
     const junk = entries.length - wanted.length
 
     const files: File[] = []
@@ -52,6 +60,7 @@ export async function expandZip(
 
 function blobTypeFor(name: string): string {
   const ext = name.toLowerCase().split('.').pop()
+  if (ext === 'pdf') return 'application/pdf'
   if (ext === 'png') return 'image/png'
   if (ext === 'webp') return 'image/webp'
   if (ext === 'gif') return 'image/gif'

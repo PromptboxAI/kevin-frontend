@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import {
   isPdfUrl,
   keepReceiptFiles,
+  looksLikeFolder,
   planReceiptChunks,
   progressLine,
   receiptRejectText,
@@ -31,6 +32,19 @@ test('picker filter keeps receipts and zips, drops OS junk', () => {
   )
   assert.deepEqual(kept.map((f) => f.name), ['a.jpg', 'b.PDF', 'c.heic', 'box.zip'])
   assert.equal(skipped.length, 3)
+})
+
+test('a dropped folder is told apart from an unreadable file', () => {
+  // Chrome hands a directory over as a zero-byte File with no extension.
+  assert.equal(looksLikeFolder({ name: 'Receipts', size: 0 }), true)
+  assert.equal(looksLikeFolder({ name: 'Amazon orders 2026', size: 0 }), true)
+  // An empty FILE is not a folder: it has an extension, and the server has a
+  // reason code for it (empty_file).
+  assert.equal(looksLikeFolder({ name: 'blank.pdf', size: 0 }), false)
+  assert.equal(looksLikeFolder({ name: 'box.zip', size: 0 }), false)
+  // A real receipt never matches, with or without a size.
+  assert.equal(looksLikeFolder({ name: 'r1.jpg', size: 40_000 }), false)
+  assert.equal(looksLikeFolder({ name: 'r1.jpg' }), false)
 })
 
 test('chunks are bounded by count and bytes; an oversize file still gets sent', () => {

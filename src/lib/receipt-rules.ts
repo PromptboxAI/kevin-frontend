@@ -14,13 +14,34 @@
  * that one touches no valuation field and creates nothing.
  */
 
-/** What the picker offers. The server expands a .zip itself. */
+/**
+ * What the picker offers.
+ *
+ * A .zip is offered but EXPANDED IN THE BROWSER before anything is sent (as
+ * with photos), not posted whole. The server can unpack one, but the route
+ * caps a single request at 100 receipts and a zip arrives as ONE file -- so a
+ * zip of 120 scans was refused with a 413 the client could not split, and
+ * there was no way to upload it at all. Expanding here also means the archive
+ * never has to fit under the gateway's body timeout.
+ */
 export const RECEIPTS_ACCEPT =
   'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,application/zip,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,.zip'
 
 const RECEIPT_FILE = /\.(jpe?g|png|webp|heic|heif|pdf|zip)$/i
 /** OS junk beside a folder of scans. Filtered locally, never sent. */
 const JUNK = /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|\._)/i
+
+/**
+ * A dropped FOLDER, as far as the browser is concerned.
+ *
+ * Chrome puts a directory into `dataTransfer.files` as a zero-byte File with
+ * no extension, so it fails the name test and lands in `skipped` -- which
+ * looked like the page ignoring the drop entirely. Named so the copy can say
+ * what to do instead.
+ */
+export function looksLikeFolder(file: { name: string; size?: number }): boolean {
+  return (file.size ?? 1) === 0 && !/\.[a-z0-9]+$/i.test(file.name)
+}
 
 /** Keep what the route reads; anything else is counted, never silently lost. */
 export function keepReceiptFiles<T extends { name: string }>(files: T[]): { kept: T[]; skipped: T[] } {

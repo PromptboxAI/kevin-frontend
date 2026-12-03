@@ -10,6 +10,7 @@ import {
   RECEIPTS_ACCEPT,
   fmtReceiptDate,
   keepReceiptFiles,
+  looksLikeFolder,
   progressLine,
   receiptRejectText,
   receiptStatusText,
@@ -18,6 +19,7 @@ import {
   type ReceiptProgress,
   type ReceiptRejection,
 } from '../lib/receipt-rules'
+import { RECEIPT_IN_ZIP, expandZip, type ZipProgress } from '../lib/zip'
 import type { ClaimSummary } from '../lib/types'
 
 const H1: React.CSSProperties = {
@@ -67,6 +69,10 @@ export default function AddReceiptsPage() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   const [rejected, setRejected] = useState<ReceiptRejection[]>([])
   const [skipped, setSkipped] = useState<string[]>([])
+  const [folders, setFolders] = useState<string[]>([])
+  const [expanding, setExpanding] = useState<ZipProgress | null>(null)
+  const [zipJunk, setZipJunk] = useState(0)
+  const [zipError, setZipError] = useState<string | null>(null)
   const [unsent, setUnsent] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -99,9 +105,44 @@ export default function AddReceiptsPage() {
     void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
   }, [finishedKey, claimId, queryClient])
 
+  /**
+   * A .zip is read HERE, not posted.
+   *
+   * Sequentially, one archive at a time -- a ZipReader holds a file position
+   * and concurrent reads corrupt the stream (see lib/zip.ts). What comes out
+   * joins the loose files and chunks like any other receipt, so a zip of 400
+   * scans works where posting it whole hit the route's 100-per-request cap.
+   */
   const take = async (picked: File[]) => {
-    const { kept, skipped: off } = keepReceiptFiles(picked)
-    if (off.length) setSkipped((prev) => [...prev, ...off.map((f) => f.name)])
+    const zips = picked.filter((f) => /\.zip$/i.test(f.name))
+    let fromZips: File[] = []
+
+    if (zips.length) {
+      setZipError(null)
+      for (const z of zips) {
+        try {
+          const { files, junk } = await expandZip(z, setExpanding, RECEIPT_IN_ZIP)
+          fromZips = [...fromZips, ...files]
+          if (junk) setZipJunk((n) => n + junk)
+          if (!files.length) {
+            setZipError(`Nothing in ${z.name} is a receipt — no JPG, PNG, HEIC or PDF inside it.`)
+          }
+        } catch (e) {
+          setZipError(
+            `${z.name} could not be opened${e instanceof Error ? ` — ${e.message}` : ''}. If it came from email, download it again.`,
+          )
+        }
+      }
+      setExpanding(null)
+    }
+
+    const loose = picked.filter((f) => !/\.zip$/i.test(f.name))
+    const { kept, skipped: off } = keepReceiptFiles([...fromZips, ...loose])
+    /* A folder reads as a zero-byte nameless file; it gets its own line. */
+    const dirs = off.filter(looksLikeFolder)
+    if (dirs.length) setFolders((prev) => [...prev, ...dirs.map((f) => f.name)])
+    const rest = off.filter((f) => !looksLikeFolder(f))
+    if (rest.length) setSkipped((prev) => [...prev, ...rest.map((f) => f.name)])
     if (!kept.length) return
     setError(null)
     setUploading({ sent: 0, total: kept.length })
@@ -122,7 +163,24 @@ export default function AddReceiptsPage() {
 
   const name = claim.data?.name || claimId
   const { duplicates, failed } = splitRejections(rejected)
-  const started = batchIds.length > 0 || rejected.length > 0 || uploading !== null
+  /*
+   * EVERY outcome opens the panel, not just an upload.
+   *
+   * This listed only batches, rejections and an in-flight upload -- so when
+   * the local filter dropped everything the adjuster picked (a folder instead
+   * of a zip, a .heic Windows named .HEIC.jpg, a zip holding no receipts) the
+   * page said nothing whatsoever and looked broken. A silent drop is the one
+   * thing upload is never allowed to do.
+   */
+  const started =
+    batchIds.length > 0 ||
+    rejected.length > 0 ||
+    uploading !== null ||
+    expanding !== null ||
+    skipped.length > 0 ||
+    folders.length > 0 ||
+    zipJunk > 0 ||
+    zipError !== null
   const worksheet = `/claims/${encodeURIComponent(claimId)}`
 
   return (
@@ -201,7 +259,7 @@ export default function AddReceiptsPage() {
               </div>
               <div className="k-dropzone-meta">
                 JPG, PNG, HEIC or PDF, or a .zip of them · select them all at once, receipts already
-                on this claim are skipped
+                on this claim are skipped · a folder has to be zipped first
               </div>
             </div>
             <div className="k-dropzone-ghosts" />
@@ -213,7 +271,9 @@ export default function AddReceiptsPage() {
             <div className="k-queue">
               <div className="k-queue-hd">
                 <strong style={{ fontSize: 13 }} aria-live="polite">
-                  {uploading
+                  {expanding
+                    ? `Reading ${expanding.name}: ${expanding.read} of ${expanding.total}`
+                    : uploading
                     ? `Uploading receipts: ${uploading.sent} of ${uploading.total}`
                     : batchIds.length
                       ? totals.total
@@ -221,12 +281,14 @@ export default function AddReceiptsPage() {
                         : 'Reading receipts…'
                       : 'Nothing new to read'}
                 </strong>
-                {uploading || (batchIds.length && !totals.finished) ? (
-                  <div className={`k-progress${totals.total || uploading ? '' : ' k-progress--busy'}`} style={{ width: 220 }}>
+                {expanding || uploading || (batchIds.length && !totals.finished) ? (
+                  <div className={`k-progress${totals.total || uploading || expanding ? '' : ' k-progress--busy'}`} style={{ width: 220 }}>
                     <div
                       className="k-progress-bar k-progress-bar--live"
                       style={{
-                        width: uploading
+                        width: expanding
+                          ? `${Math.round((expanding.read / Math.max(1, expanding.total)) * 100)}%`
+                          : uploading
                           ? `${Math.round((uploading.sent / Math.max(1, uploading.total)) * 100)}%`
                           : totals.total
                             ? `${Math.round((totals.done / totals.total) * 100)}%`
@@ -304,6 +366,30 @@ export default function AddReceiptsPage() {
                 </div>
               ) : null}
 
+              {zipError ? (
+                <div className="k-reject">
+                  <div className="k-reject-hd">
+                    <Icon d={I.warn} size={14} />
+                    <span className="k-reject-t">{zipError}</span>
+                  </div>
+                  <div className="k-reject-ft">
+                    A .zip is opened here in your browser, so nothing was sent.
+                  </div>
+                </div>
+              ) : null}
+
+              {folders.length ? (
+                <div className="k-skipline">
+                  <Icon d={I.info} size={13} />
+                  <span>
+                    {folders.length === 1 ? 'That looks like a folder' : 'Those look like folders'} —{' '}
+                    <span style={{ fontFamily: 'var(--k-font-mono)' }}>{folders.join(', ')}</span>.
+                    A folder can’t be dropped whole: open it and select the receipts inside, or zip
+                    it and drop the .zip.
+                  </span>
+                </div>
+              ) : null}
+
               {skipped.length ? (
                 <div className="k-skipline">
                   <Icon d={I.info} size={13} />
@@ -311,6 +397,16 @@ export default function AddReceiptsPage() {
                     {skipped.length} {skipped.length === 1 ? 'file' : 'files'} not sent — not a JPG,
                     PNG, HEIC, PDF or .zip:{' '}
                     <span style={{ fontFamily: 'var(--k-font-mono)' }}>{skipped.join(', ')}</span>
+                  </span>
+                </div>
+              ) : null}
+
+              {zipJunk ? (
+                <div className="k-skipline">
+                  <Icon d={I.info} size={13} />
+                  <span>
+                    {zipJunk} {zipJunk === 1 ? 'file' : 'files'} inside the .zip skipped — not a
+                    receipt, or OS junk the archive carried along.
                   </span>
                 </div>
               ) : null}
