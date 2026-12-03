@@ -26,10 +26,78 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 36. An order total filed as `rcv` is taxed twice — LIVE, on the Hansen claim
+
+**Status:** new, 2026-12-03. **Found in the backend's own reply to prompt 34,
+where it appears as an aside**, and it is not an aside. Raised with them the
+same hour.
+
+Their words, reporting on `hansen-contents-1` (327 Amazon order-history
+cards): *"A one-item card files the order total, which likely includes tax."*
+
+### Why that is a double-count, not a rounding question
+
+The money contract is explicit in both directions:
+
+- `FRONTEND.md` §5e, receipts: *"`rcv` — the **regular unit price**.
+  Discounts, coupons and sale prices are never applied; **tax/subtotal/payment
+  rows are never lines**."*
+- `FRONTEND.md` §5 money chain: `rcv` is **per-unit, pre-tax**; the worksheet
+  then derives `tax = rcv × quantity × tax_rate` and
+  `rcv_total_incl = rcv × quantity + tax`.
+
+An Amazon order-history card's **order total is not a unit price.** It is a
+line total that already contains sales tax, and usually shipping. Filing it as
+`rcv` means the worksheet adds tax to a figure that already holds tax, and
+then `depreciation_amount = rcv_total_incl × depreciation_pct` depreciates the
+inflated number, so **ACV is overstated too**. Every column downstream of it
+is wrong, including the ones that go into the .xlsx a carrier reads.
+
+At Suffolk County's 8.625%, a $100 pre-tax purchase reads $108.63 as the unit
+cost and $118.00 as RCV + Tax — roughly **8.6% over, on every one-item
+card**. Shipping pushes it further, and shipping is not replacement cost at
+all.
+
+### Why it is urgent rather than tidy
+
+`hansen-contents-1` is **live right now** and holds 327 cards producing 405
+lines. 43 of those orders are multi-item (120 lines, correctly flagged because
+the card carries no per-item price). That leaves roughly **284 one-item cards
+— 284 lines, each likely carrying embedded tax into a tax-exclusive field.**
+This is an adjuster's real claim, not a fixture, and the error is invisible on
+screen: the number looks like a price because it is a price, just the wrong
+one.
+
+### What we are asking for
+
+1. **Confirm or refute it on that data.** You have the claim and the parser;
+   we have neither. "Likely" is the part that needs settling. If a one-item
+   card's total is being filed verbatim, say so and say since when — the
+   claims already exported matter more than the ones still open.
+2. **Strip tax and shipping before filing `rcv`.** An order card usually
+   breaks them out; where it does not, the honest move is the one the contract
+   already prescribes for an unreadable figure — flag the line
+   `needs_manual` / `receipt_unreadable` rather than file a number known to be
+   wrong (§5e: *"Unreadable = flagged, never guessed"*).
+3. **Say whether lines already created are being corrected**, and how. If a
+   backfill is involved that is the owner's call, in your session, not ours.
+
+### Not asked for
+
+A frontend workaround. We cannot tell a tax-inclusive price from a
+tax-exclusive one by looking at it, and a UI that guessed would be inventing
+valuation (rule 20). This is a parser fix.
+
+---
+
 ## 35. `/items/parse` takes a PDF, and real inventories arrive as photographs
 
-**Status:** new, 2026-12-03. **CONFIRMED BY THE OWNER THE SAME DAY as a
-requirement, not a question** — *"will inventories be read through image
+**Status: RELAYED 2026-12-03, logged by the backend as open item 41.**
+Nothing built; needs the owner's go-ahead in their session, and it depends
+on 28. They have accepted the shape: a value column maps to `rcv` only on a
+*replacement* heading, and subtotals get flagged.
+
+**CONFIRMED BY THE OWNER 2026-12-03 as a requirement, not a question** — *"will inventories be read through image
 files as well since we often get pics of inventories like this"*. It is how
 the documents arrive.
 
@@ -128,7 +196,45 @@ fields is explained rather than printed. It is waiting on 28 alone.
 
 ## 34. A multi-item receipt mostly lands in manual — and that is the feature
 
-**Status:** new, 2026-12-03. Owner, testing the two intake paths against the
+**Status: ANSWERED 2026-12-03 from real data — the premise was wrong, and
+the owner's routing rule should be withdrawn.** Logged as backend open item
+40; the fix is not built and needs him.
+
+**It is candidate 2, not 1 or 3.** Measured on `hansen-contents-1`, 327 Amazon
+order-history cards:
+
+- The reader returned **every product line** — 405 lines from 327 cards, **0
+  failed**. Nothing is being missed (candidate 1 is out) and the descriptions
+  are good enough (candidate 3 is out).
+- It flagged **120 lines across 43 multi-item orders** because an order-history
+  card prints only the **ORDER total, with no per-item price.** There is no
+  number to file, so flagging is correct.
+- 11 more were $0 or gift-card orders.
+
+So *"receipts sends most to manual"* is a **source-document limitation, not a
+missed read** — the information is not on the page. That matters because the
+owner's conclusion (*"multi items per order have to run through image, not
+receipt"*) was drawn from the opposite premise.
+
+**And the photo path does not fix it.** Rule 1 caps that path at one item per
+photo, so a card listing four items yields at most one line — fewer than the
+four flagged lines receipts already produced. It also costs ~$0.08 an item
+against the allowance, where receipt lines are free, and it throws away the
+purchase date.
+
+**Backend's fix on offer (not approved):** search-price the flagged card items
+but **keep the purchase date for age.** That beats the photo path on every
+axis — same comp search, four lines instead of one, and an age the photo path
+cannot know. It spends vendor budget on lines that are currently free, which
+is the trade for the owner to weigh.
+
+Still unmeasured: Walmart online vs in-store. The `items_seen` vs `usable`
+return is noted but not built.
+
+**A one-item card files the order total, which likely includes tax** — see
+prompt **36**, which that sentence caused.
+
+Original ask, 2026-12-03. Owner, testing the two intake paths against the
 same purchases: *"images works better for multi item purchases because it
 finds each item, receipts has issues and sends most to manual"*, and then
 *"multi items per order have to run through image, not receipt."*
@@ -285,7 +391,12 @@ with no `session_id` already keeps it out of staging by construction.
 
 ## 32. No way to abandon an upload once it is in staging
 
-**Status:** new, 2026-12-02. Owner, after putting a zip of Amazon order
+**Status: RELAYED 2026-12-03, logged by the backend as open item 39.**
+Nothing built; needs the owner. They accepted the correction below — a
+discard should stop an in-flight cluster job, because that job is spending
+vision money.
+
+New 2026-12-02. Owner, after putting a zip of Amazon order
 screenshots through **Add photos** when they belonged in **Add receipts**:
 *"its currently grouping and there is no way for me to cancel. we probably
 should have a cancel option on each section."*
@@ -1003,6 +1114,24 @@ today.
 **One question in it is a billing decision and needs the owner in your
 session** (see "Quota", below) — as does the unshelving itself. This prompt
 carries no approval for either.
+
+**RELAYED 2026-12-03, logged by the backend as open item 38, first in their
+proposed order. Nothing built.** They read `services/inventory_import.py` and
+**all four round-trip problems below are real today**, plus a fifth:
+
+1. **Preamble** — `_rows_from_table` takes the FIRST non-empty row as the
+   header, so our export's title row becomes the header.
+2. **Source Link** — `parse_xlsx` uses `read_only` with `values_only`, so the
+   cell reads `"Link"` and the hyperlink is lost. Getting the URL needs a
+   non-read-only load, or reading the sheet's rels.
+3. **PCS code** — `taxonomy.resolve_category` has no PCS-code lookup, so a
+   code falls through to keyword inference and then the default class, and
+   depreciation moves. They have not tested this one.
+4. **TOTALS row** — flagged only if it happens to look like a heading. Not
+   reliable.
+5. **`existing_line` does not exist yet.**
+
+All five go into the 28 build.
 
 ### The case
 
