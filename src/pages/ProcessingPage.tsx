@@ -7,6 +7,8 @@ import { I, Icon } from '../components/Icon'
 import { ApiError, api } from '../lib/api'
 import { fmtInt, fmtUSD } from '../lib/format'
 import { fetchAllClaimItems } from '../lib/claim-items-all'
+import KevinMark from '../components/KevinMark'
+import { isPdfUrl } from '../lib/receipt-rules'
 import { useThumb } from '../lib/thumbnails'
 import { fetchAllClaimPhotos } from '../lib/photos'
 import type { ClaimItem, ClaimSummary, StatusCounts } from '../lib/types'
@@ -55,45 +57,60 @@ function FeedThumb({ photoId, size = 36 }: { photoId?: number; size?: number }) 
   return <ThumbImg photoId={photoId} size={size} />
 }
 
+const thumbBox = (size: number): React.CSSProperties => ({
+  width: size,
+  height: size,
+  flex: '0 0 auto',
+  borderRadius: 5,
+  overflow: 'hidden',
+  background: 'var(--k-bg-3)',
+  border: '1px solid var(--k-line)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+})
+
+/**
+ * THE MARK, not a broken image — and not an empty grey square either.
+ *
+ * A line produced from a RECEIPT has a receipt where its photo would be, and
+ * a receipt is often a PDF: the signed URL serves application/pdf, an <img>
+ * draws the browser's torn-page glyph, and the adjuster reads "broken" on a
+ * row that priced perfectly. Owner, 2026-12-03: "when a receipt is uploaded
+ * we should have our K logo instead of a broken image."
+ *
+ * Three cases, one answer, because at 36px they are indistinguishable anyway:
+ * no photo at all, a PDF, and a thumbnail that has given up. The bigger
+ * surfaces (the Photos tab, the item drawer) keep ReceiptPdfTile, which has
+ * the room to say "Receipt (PDF) · opens in a new tab".
+ *
+ * `size * 0.62` so the mark sits inside the tile with air around it rather
+ * than filling it corner to corner.
+ */
 function ThumbBox({ size }: { size: number }) {
   return (
-    <div
-      aria-hidden="true"
-      style={{
-        width: size,
-        height: size,
-        flex: '0 0 auto',
-        borderRadius: 5,
-        background: 'var(--k-bg-3)',
-        border: '1px solid var(--k-line)',
-      }}
-    />
+    <div style={thumbBox(size)}>
+      <KevinMark size={Math.round(size * 0.62)} title="No photo on this line" />
+    </div>
   )
 }
 
 function ThumbImg({ photoId, size }: { photoId: number; size: number }) {
-  const { ref, src, onError } = useThumb<HTMLDivElement>(photoId)
+  const { ref, src, onError, failed } = useThumb<HTMLDivElement>(photoId)
+  // A PDF never needs the <img> round-trip to tell us it will not draw.
+  const drawable = src !== null && !isPdfUrl(src)
   return (
-    <div
-      ref={ref}
-      style={{
-        width: size,
-        height: size,
-        flex: '0 0 auto',
-        borderRadius: 5,
-        overflow: 'hidden',
-        background: 'var(--k-bg-3)',
-        border: '1px solid var(--k-line)',
-      }}
-    >
-      {src ? (
+    <div ref={ref} style={thumbBox(size)}>
+      {drawable ? (
         <img
           src={src}
           alt=""
           onError={onError}
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
-      ) : null}
+      ) : src !== null || failed ? (
+        <KevinMark size={Math.round(size * 0.62)} title="No preview for this file" />
+      ) : null /* still loading: an empty tile, not a mark that implies nothing is coming */}
     </div>
   )
 }

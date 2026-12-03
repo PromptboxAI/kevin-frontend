@@ -110,6 +110,8 @@ export function useThumb<T extends HTMLElement>(id: number) {
   /** Bumped by onError to re-run the effect and re-sign this id, once. */
   const [attempt, setAttempt] = useState(0)
   const retried = useRef(false)
+  /** The retry is spent and it still will not draw. No picture is coming. */
+  const [failed, setFailed] = useState(false)
 
   /**
    * Hand this to the <img>. A signed URL can die between being handed out and
@@ -120,7 +122,20 @@ export function useThumb<T extends HTMLElement>(id: number) {
    * retry loop against a 403 would hammer the storage layer per tile.
    */
   const onError = () => {
-    if (retried.current) return
+    /*
+     * The SECOND failure is terminal, and the caller needs to know.
+     *
+     * This returned after the retry was spent and said nothing, so a tile
+     * that could never draw sat on a broken <img> or an empty box for the
+     * life of the page. A PDF receipt does it every time: the URL signs
+     * fine, re-signs fine, and serves application/pdf, which an <img> cannot
+     * render -- so the retry is spent on a URL that was never the problem.
+     */
+    if (retried.current) {
+      setFailed(true)
+      setSrc(null)
+      return
+    }
     retried.current = true
     invalidateThumb(id)
     setSrc(null)
@@ -153,5 +168,5 @@ export function useThumb<T extends HTMLElement>(id: number) {
     }
   }, [id, attempt])
 
-  return { ref, src, onError }
+  return { ref, src, onError, failed }
 }
