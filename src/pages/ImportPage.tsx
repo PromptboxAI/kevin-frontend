@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import Alert from '../components/Alert'
 import AppHeader from '../components/AppHeader'
 import Badge from '../components/Badge'
 import { I, Icon } from '../components/Icon'
@@ -98,6 +99,31 @@ export default function ImportPage() {
       { length: width },
       (_, i) => parsed.headers[i]?.trim() || `Column ${i + 1}`,
     )
+  }, [parsed])
+
+  /*
+   * THE PARSER ALWAYS TAKES ROW 1 AS THE HEADER, and says nothing when there
+   * wasn't one. Measured on prod 2026-12-03: a two-line headerless CSV came
+   * back `row_count: 1` with the first item sitting in `headers`. On a
+   * 697-row total-loss list that is ONE REAL ITEM GONE, with nothing on
+   * screen to notice -- the worst shape a bug can take on an inventory, and
+   * the reason it is worth saying loudly rather than tidying away.
+   *
+   * A header row carries labels. It does not carry prices, quantities or
+   * links, so one cell that is plainly a VALUE is enough to call it: a
+   * bare number, a money figure, a percentage, or a URL. Labels like
+   * "2024 cost" or "Qty" have letters in them and do not trip it.
+   *
+   * This only warns. Recovering the row would mean the frontend inventing a
+   * line the server never parsed, and it is the adjuster's list (rule 24d).
+   */
+  const headerIsData = useMemo(() => {
+    const cells = parsed?.headers ?? []
+    return cells.some((c) => {
+      const v = c.trim()
+      if (!v) return false
+      return /^https?:\/\//i.test(v) || /^\$?[\d,]+(\.\d+)?%?$/.test(v)
+    })
   }, [parsed])
 
   /** Which field this column currently becomes, if any. */
@@ -348,7 +374,27 @@ export default function ImportPage() {
               query. A column left “—” is not imported.
             </p>
 
-            {parsed.headers.length === 0 ? (
+            {headerIsData ? (
+              <div style={{ marginTop: 12 }}>
+                <Alert
+                  tone="error"
+                  title="The first row of this file was read as the column names"
+                >
+                  It looks like an item, not a heading —{' '}
+                  <strong>
+                    {parsed.headers
+                      .map((c) => c.trim())
+                      .filter(Boolean)
+                      .slice(0, 4)
+                      .join(' · ')}
+                  </strong>
+                  . Kevin always treats row 1 as the header, so that row is <strong>not</strong> in
+                  the {fmtInt(parsed.row_count)} below and will not be imported. Add a header row
+                  to the file and upload it again, or import these and add that one line on the
+                  worksheet.
+                </Alert>
+              </div>
+            ) : parsed.headers.length === 0 ? (
               <div className="k-skipline" style={{ marginTop: 12 }}>
                 <Icon d={I.info} size={13} />
                 <span>
