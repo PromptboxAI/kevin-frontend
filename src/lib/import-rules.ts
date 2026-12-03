@@ -25,13 +25,32 @@ export const MAPPABLE = [
   'make_mfr',
   'model_number',
   'age_years',
+  'rcv',
+  'manual_source_url',
 ] as const
 
 export type MappableField = (typeof MAPPABLE)[number]
 
+/**
+ * The ADJUSTER'S OWN PRICE, carried in the file (BACKEND-PROMPTS 28).
+ *
+ * A row with a unit cost lands as if the adjuster had typed it into the
+ * worksheet: valuation basis manual, no comps, never searched. These fields
+ * are deliberately LEFT OFF the public homeowner template -- that file is
+ * filled in by the insured, and the number an insured writes beside an item
+ * is what they paid or what they think it is worth, not a replacement cost.
+ */
+export const PRICE_FIELDS: readonly MappableField[] = ['rcv', 'manual_source_url']
+
 export type ParsedRow = {
   index: number
   cells: string[]
+  /**
+   * The file is a Kevin export of THIS claim and this row is already a line on
+   * it (backend, BACKEND-PROMPTS 28). Import APPENDS and never updates, so
+   * importing it would duplicate the line. Optional until the parser sends it.
+   */
+  existing_line?: number | null
   /**
    * A section heading ("WALL ART/DÉCOR"), not property. Real exports interleave
    * these, and one priced as an item at $236.39 when a parser treated it as
@@ -49,6 +68,14 @@ export type BulkRow = {
   make_mfr?: string | null
   model_number?: string | null
   age_years?: number | null
+  /**
+   * Per-unit, PRE-TAX -- the same meaning as `rcv` on override. OMITTED (never
+   * null) when the row has no price: the request model forbids unknown fields,
+   * so until the backend ships it an unmapped import must not carry the key.
+   */
+  rcv?: number
+  /** Only alongside `rcv`, and only a real http(s) URL. Same omission rule. */
+  manual_source_url?: string
 }
 
 /**
@@ -59,15 +86,50 @@ export type BulkRow = {
  * Auto-dropping would silently delete property if the flag were ever wrong.
  */
 export function initialSelection(rows: ParsedRow[]): Set<number> {
-  return new Set(rows.filter((r) => !r.likely_heading).map((r) => r.index))
+  return new Set(
+    rows.filter((r) => !r.likely_heading && r.existing_line == null).map((r) => r.index),
+  )
 }
 
 const cell = (row: ParsedRow, col: number | undefined): string =>
   col === undefined || col < 0 ? '' : (row.cells[col] ?? '').trim()
 
 const num = (text: string): number | undefined => {
-  const n = Number(text.replace(/[^0-9.\-]/g, ''))
+  const n = Number(text.replace(/[^0-9.-]/g, ''))
   return Number.isFinite(n) ? n : undefined
+}
+
+/**
+ * A unit cost from a cell, or undefined.
+ *
+ * ZERO IS NOT A PRICE here. A Kevin export writes 0.00 for an unpriced line
+ * (null -> 0.00), so a re-imported export would otherwise file every
+ * `needs_manual` row as a $0.00 Manual line -- priced, and wrong. Negative and
+ * unparseable cells are no price either. Rounded to cents, as money is.
+ */
+export function parseUnitCost(text: string): number | undefined {
+  if (!/[0-9]/.test(text)) return undefined
+  // "(12.50)" is accounting-negative; anything negative is not a price.
+  if (/^\s*\(.*\)\s*$/.test(text)) return undefined
+  const n = num(text.replace(/,/g, ''))
+  if (n === undefined || n <= 0) return undefined
+  return Math.round(n * 100) / 100
+}
+
+/**
+ * A Source Link from a cell, or undefined. The export's Source Link cell READS
+ * "Link" -- the URL is in the hyperlink -- so anything that is not an http(s)
+ * URL is dropped rather than filed as a link that goes nowhere.
+ */
+export function parseSourceUrl(text: string): string | undefined {
+  const t = text.trim()
+  if (!/^https?:\/\/\S+$/i.test(t)) return undefined
+  try {
+    new URL(t)
+    return t
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -81,7 +143,10 @@ const num = (text: string): number | undefined => {
 export function toBulkRow(row: ParsedRow, mapping: Partial<Record<MappableField, number>>): BulkRow {
   const qty = num(cell(row, mapping.quantity))
   const age = num(cell(row, mapping.age_years))
-  return {
+  const rcv = parseUnitCost(cell(row, mapping.rcv))
+  // A link with no price documents nothing, so it rides only with one.
+  const url = rcv === undefined ? undefined : parseSourceUrl(cell(row, mapping.manual_source_url))
+  const out: BulkRow = {
     description: cell(row, mapping.description),
     room: cell(row, mapping.room) || null,
     quantity: qty !== undefined && qty >= 1 ? Math.round(qty) : 1,
@@ -90,7 +155,13 @@ export function toBulkRow(row: ParsedRow, mapping: Partial<Record<MappableField,
     model_number: cell(row, mapping.model_number) || null,
     age_years: age !== undefined && age >= 0 ? age : null,
   }
+  if (rcv !== undefined) out.rcv = rcv
+  if (url !== undefined) out.manual_source_url = url
+  return out
 }
+
+/** The row keeps the file's price and is never searched. */
+export const hasFilePrice = (row: BulkRow): boolean => row.rcv !== undefined
 
 /**
  * A row with nothing to search on.
@@ -123,7 +194,10 @@ export type ImportGuard =
 export function guardImport(rows: BulkRow[], price: boolean): ImportGuard {
   if (rows.length === 0) return { ok: false, reason: 'nothing_selected' }
   if (!price) return { ok: true }
-  const blanks = rows.map((r, i) => (isBlankRow(r) ? i : -1)).filter((i) => i >= 0)
+  // A row with its own price needs no search, so it is not blank to the pricer.
+  const blanks = rows
+    .map((r, i) => (isBlankRow(r) && !hasFilePrice(r) ? i : -1))
+    .filter((i) => i >= 0)
   return blanks.length ? { ok: false, reason: 'blank_rows_priced', rows: blanks } : { ok: true }
 }
 
@@ -161,9 +235,16 @@ export function resumeFrom(progress: ImportProgress): number {
  * resolution, so a 300-row file is roughly 600 searches. Quoting the row count
  * understates the spend by half.
  */
-export function confirmSpend(estimatedSearches: number, priceable: number): string {
-  if (priceable === 0) return 'No rows will be priced. Nothing will be spent.'
-  return `Pricing ${priceable.toLocaleString()} ${
+export function confirmSpend(
+  estimatedSearches: number,
+  priceable: number,
+  filePriced = 0,
+): string {
+  const kept = filePriced
+    ? `${filePriced.toLocaleString()} ${filePriced === 1 ? 'row keeps' : 'rows keep'} your price. `
+    : ''
+  if (priceable === 0) return `${kept}No rows will be searched. Nothing will be spent.`
+  return `${kept}Pricing ${priceable.toLocaleString()} ${
     priceable === 1 ? 'row' : 'rows'
   } — about ${estimatedSearches.toLocaleString()} vendor ${
     estimatedSearches === 1 ? 'search' : 'searches'

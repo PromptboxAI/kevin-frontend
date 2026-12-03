@@ -38,7 +38,20 @@ const page = readFileSync(join(ROOT, 'src/pages/ImportPage.tsx'), 'utf8')
 
 const mappable = /export const MAPPABLE = \[([\s\S]*?)\] as const/.exec(rules)
 if (!mappable) throw new Error('import-rules.ts: MAPPABLE not found')
-const FIELDS = [...mappable[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+/**
+ * PRICE FIELDS ARE LEFT OUT, ON PURPOSE. This template is filled in by the
+ * INSURED (see InventoryTemplatePage), and a price column there invites what
+ * they paid or what they think an item is worth -- not a replacement cost. The
+ * importer still maps a price column from an adjuster's own file or a Kevin
+ * export (BACKEND-PROMPTS 28); it just is not offered to a homeowner.
+ */
+const priceFields = /export const PRICE_FIELDS[^=]*=\s*\[([^\]]*)\]/.exec(rules)
+if (!priceFields) throw new Error('import-rules.ts: PRICE_FIELDS not found')
+const EXCLUDED = [...priceFields[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+
+const FIELDS = [...mappable[1].matchAll(/'([a-z_]+)'/g)]
+  .map((m) => m[1])
+  .filter((f) => !EXCLUDED.includes(f))
 
 const labels = /const FIELD_LABEL: Record<MappableField, string> = \{([\s\S]*?)\n\}/.exec(page)
 if (!labels) throw new Error('ImportPage.tsx: FIELD_LABEL not found')

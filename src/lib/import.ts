@@ -34,6 +34,10 @@ export type PreviewRow = {
   model_number: string | null
   will_price: boolean
   reason: string | null
+  /** Echoed when the row carries the file's own price (BACKEND-PROMPTS 28). */
+  rcv?: number | null
+  /** 'file' = keeps the file's price, never searched. Optional until shipped. */
+  price_source?: 'file' | 'search' | 'none'
 }
 
 export type PreviewResponse = {
@@ -45,6 +49,8 @@ export type PreviewResponse = {
   uncategorised: number
   /** Comp search PLUS merchant-link resolution per item -- not the row count. */
   estimated_searches: number
+  /** Rows that keep the file's price. EXCLUDED from priceable and the searches. */
+  file_priced?: number
   rows: PreviewRow[]
   would_truncate: boolean
   would_drop: number
@@ -55,6 +61,8 @@ export type ImportAck = {
   items_created: number
   item_ids: number[]
   priced: number
+  /** Rows that kept the file's price -- no search (BACKEND-PROMPTS 28). */
+  file_priced?: number
   needs_manual: number[]
   /** Quota ran out mid-file. The rows are still in the adjuster's own file. */
   truncated: boolean

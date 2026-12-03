@@ -5,7 +5,7 @@ import AppHeader from '../components/AppHeader'
 import Badge from '../components/Badge'
 import { I, Icon } from '../components/Icon'
 import { ApiError } from '../lib/api'
-import { fmtInt } from '../lib/format'
+import { fmtInt, fmtUSD } from '../lib/format'
 import {
   PARSE_ACCEPT,
   importItems,
@@ -17,6 +17,7 @@ import {
   MAPPABLE,
   confirmSpend,
   guardImport,
+  hasFilePrice,
   initialSelection,
   planImportChunks,
   toBulkRow,
@@ -46,7 +47,22 @@ const FIELD_LABEL: Record<MappableField, string> = {
   make_mfr: 'Make',
   model_number: 'Model #',
   age_years: 'Age (yrs)',
+  rcv: 'Unit cost',
+  manual_source_url: 'Source link',
 }
+
+/**
+ * The backend has not shipped prices-on-import yet (BACKEND-PROMPTS 28) when a
+ * 422 names one of these fields: the request model forbids unknown keys. Say
+ * that in words, rather than print a validation error the adjuster cannot act on.
+ */
+const priceFieldRefused = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  error.status === 422 &&
+  /(rcv|manual_source_url)/.test(error.message422)
+
+const PRICE_REFUSED =
+  'Kevin can’t take prices from a file yet. Set Unit cost and Source link to “—” to import these rows, then type the prices on the worksheet.'
 
 export default function ImportPage() {
   const { claimId = '' } = useParams()
@@ -68,7 +84,9 @@ export default function ImportPage() {
 
   const fail = (label: string) => (error: unknown) =>
     setNotice(
-      error instanceof ApiError
+      priceFieldRefused(error)
+        ? PRICE_REFUSED
+        : error instanceof ApiError
         ? `${label} — HTTP ${error.status}: ${error.message422}`
         : `${label}.`,
     )
@@ -92,6 +110,10 @@ export default function ImportPage() {
     if (!parsed) return []
     return parsed.rows.filter((r) => selected.has(r.index)).map((r) => toBulkRow(r, mapping))
   }, [parsed, mapping, selected])
+
+  /** Rows keeping the file's price. The server's count wins once it sends one. */
+  const localFilePriced = useMemo(() => rows.filter(hasFilePrice).length, [rows])
+  const existingCount = parsed ? parsed.rows.filter((r) => r.existing_line != null).length : 0
 
   const doPreview = useMutation({
     mutationFn: () => previewImport(claimId, rows),
@@ -150,6 +172,7 @@ export default function ImportPage() {
   })
 
   const guard = guardImport(rows, price)
+  const filePriced = preview ? (preview.file_priced ?? localFilePriced) : localFilePriced
   const truncation = preview ? truncationWarning(preview.would_truncate, preview.would_drop) : null
 
   return (
@@ -317,6 +340,32 @@ export default function ImportPage() {
               ))}
             </div>
 
+            {mapping.rcv !== undefined ? (
+              <div className="k-skipline" style={{ marginTop: 12 }}>
+                <Icon d={I.info} size={13} />
+                <span>
+                  {localFilePriced > 0
+                    ? `${fmtInt(localFilePriced)} ${localFilePriced === 1 ? 'row has' : 'rows have'} a unit cost. `
+                    : 'No selected row has a unit cost above $0.00. '}
+                  Those prices are used as-is: the line is tagged Manual and never searched, just
+                  as if you had typed it on the worksheet. Map this column only if you stand behind
+                  the numbers — what the insured paid is not a replacement cost.
+                </span>
+              </div>
+            ) : null}
+
+            {existingCount > 0 ? (
+              <div className="k-skipline" style={{ marginTop: 12 }}>
+                <Icon d={I.info} size={13} />
+                <span>
+                  {fmtInt(existingCount)} {existingCount === 1 ? 'row is' : 'rows are'} already
+                  on this claim, so {existingCount === 1 ? 'it starts' : 'they start'} unticked.
+                  Importing adds lines and never updates one — tick {existingCount === 1 ? 'it' : 'them'}{' '}
+                  only to add a second copy.
+                </span>
+              </div>
+            ) : null}
+
             {/* Headings are PRE-DESELECTED, never dropped: it is the adjuster's
                 list, and a wrong flag would silently delete property. */}
             <div className="k-wi-rows" style={{ marginTop: 14 }}>
@@ -337,6 +386,11 @@ export default function ImportPage() {
                   />
                   <span className="k-wi-row-cells">{r.cells.join('  ·  ')}</span>
                   {r.likely_heading ? <Badge tone="quiet">Looks like a heading</Badge> : null}
+                  {r.existing_line != null ? (
+                    <Badge tone="quiet">
+                      Already line {String(r.existing_line).padStart(4, '0')}
+                    </Badge>
+                  ) : null}
                 </div>
               ))}
               {parsed.rows.length > 60 ? (
@@ -380,6 +434,9 @@ export default function ImportPage() {
             <div style={{ display: 'flex', gap: 22, margin: '14px 0' }}>
               {(
                 [
+                  ...(filePriced > 0
+                    ? ([['Your price', filePriced, 'neutral']] as [string, number, string][])
+                    : []),
                   ['Will price', preview.priceable, 'ok'],
                   ['Needs your price', preview.needs_manual, 'neutral'],
                   ['No content class', preview.uncategorised, 'neutral'],
@@ -436,7 +493,11 @@ export default function ImportPage() {
                       <span style={{ color: 'var(--k-fg-4)' }}> · {r.room}</span>
                     ) : null}
                   </span>
-                  {r.will_price ? null : <Badge tone="quiet">{r.reason ?? 'Not priced'}</Badge>}
+                  {r.price_source === 'file' || r.reason === 'file_priced' || (r.rcv ?? 0) > 0 ? (
+                    <Badge tone="quiet">Your price · {fmtUSD(r.rcv ?? rows[r.index]?.rcv)}</Badge>
+                  ) : r.will_price ? null : (
+                    <Badge tone="quiet">{r.reason ?? 'Not priced'}</Badge>
+                  )}
                 </div>
               ))}
             </div>
@@ -457,12 +518,13 @@ export default function ImportPage() {
                 style={{ marginTop: 2 }}
               />
               <span>
-                Price these now
+                {filePriced > 0 ? 'Search prices for the rest now' : 'Price these now'}
                 {/* price:false is NOT a dry run -- it still creates every row.
                     The copy says exactly that. */}
                 <span style={{ display: 'block', fontSize: 11.5, color: 'var(--k-fg-4)' }}>
-                  Unchecked still imports every row — it just leaves them unpriced for you to price
-                  later.
+                  {filePriced > 0
+                    ? 'Rows with your own price keep it either way. Unchecked imports the rest unpriced for you to price later.'
+                    : 'Unchecked still imports every row — it just leaves them unpriced for you to price later.'}
                 </span>
               </span>
             </label>
@@ -492,13 +554,17 @@ export default function ImportPage() {
               >
                 {/* SEARCHES, not rows: each priced item is a comp search plus a
                     merchant-link resolution. */}
-                {price
-                  ? `Import & price ${fmtInt(preview.priceable)} →`
-                  : `Import ${fmtInt(preview.total_rows)} unpriced →`}
+                {filePriced > 0
+                  ? `Import ${fmtInt(preview.total_rows)} →`
+                  : price
+                    ? `Import & price ${fmtInt(preview.priceable)} →`
+                    : `Import ${fmtInt(preview.total_rows)} unpriced →`}
               </button>
             </div>
             <span className="k-ifield-hint">
-              {price ? confirmSpend(preview.estimated_searches, preview.priceable) : 'No vendor searches.'}
+              {price
+                ? confirmSpend(preview.estimated_searches, preview.priceable, filePriced)
+                : confirmSpend(0, 0, filePriced)}
             </span>
           </section>
         ) : null}
