@@ -81,6 +81,49 @@ so the document at least states that evidence exists and what it is. That is
 worse than the image and much better than a blank grey box that reads as a
 missing file.
 
+**CONFIRMED on prod, 2026-12-03.** The claim is `shada-contents-list`. All 8
+of its receipt lines store their receipt as a `.pdf`, `photo_packet.prepare`
+opens the bytes with `PIL.Image.open`, the decode fails, and `export.py:925`
+prints the placeholder. Selection was never the problem.
+
+**Their plan, not yet built and needing the owner:** rasterise page 1 with
+**pypdfium2** — Apache/BSD, a pip wheel with PDFium bundled, no system
+packages. They ruled out PyMuPDF (AGPL, wrong for a paid SaaS) and pdf2image
+(needs poppler in the Docker image). A PDF that still will not render gets a
+named cell ("Receipt · PDF"); the placeholder splits three ways — "No photo
+on this line" where there genuinely is none, "Photo could not be loaded"
+where a file exists and failed — and `contents=photos` with nothing
+renderable refuses instead of printing a page of grey boxes. Good plan;
+nothing to push back on.
+
+### ⚠ AND THIS CLAIM HAS A TAX RATE — check it against prompt 36
+
+Their confirmation carried a number worth stopping on: *"line 1 is the PROX
+XS-RANEFOUR, rcv $356.36, which is $387.54 with 8.75% tax."*
+
+`hansen-contents-1` escaped prompt 36's double count ONLY because its tax
+rate is NULL. `shada-contents-list` has one. And it was **not** in the scope
+check that cleared the other receipt claims — it was uploaded the same day,
+after that check ran.
+
+If those 8 lines are single-item order cards, then by the behaviour confirmed
+on Hansen, $356.36 is the printed **Order total** (tax in, shipping in,
+discounts off), taxed again to $387.54. If it is already tax-inclusive, the
+true pre-tax unit is **$327.69** and the line is **$31.18 over**.
+
+Second signal, from the owner's own screenshot of that claim: `PROX
+XS-RANEFOUR WLTBL LED CAS` and `ODY FZGSRANE4GTM FLIGHT CASE` both read
+**$387.54**. Two different products at an identical figure could be
+coincidence — or one two-item order whose total was filed onto both lines,
+which double-counts the order rather than splitting it.
+
+Not asserted; asked. They have the stored PDFs and we do not. What makes it
+matter more than Hansen: the owner is ACTIVELY WORKING this claim — he
+exported it today, which is how 37 was found — and he has ruled Hansen
+untouchable, so shada is the only receipt claim where a correction would
+still be wanted. If it is affected, "fix the reader" and "correct the lines"
+stop being parkable and go to him together.
+
 ### Two smaller things on the same page
 
 - **"Photo unavailable" is the wrong words even when it is right.** It reads
