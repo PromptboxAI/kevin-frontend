@@ -80,31 +80,56 @@ starting new ones", not "cancel".
 
 ## 31. A second .xlsx layout: the XactContents Import Template
 
-### OWNER'S RULING 2026-12-02 — static dump, our rooms, money exact
+### OWNER'S RULING 2026-12-02 — fill two columns, leave their sheet alone
 
-Three decisions, and they settle the amendment below. Owner: *"should we
-ignore their formulas, I think we would want to just data dump our items into
-their template for ease of use. I don't think we would break anything if we
-add our rooms. We need to make sure money goes in correctly."*
+Owner, in order, and the second message reverses the first — build the
+second: *"should we ignore their formulas, I think we would want to just data
+dump our items into their template for ease of use"*, then, on being told the
+template holds 5,002 formulas: *"if it does we can't erase them, that's the
+point of using their template"* and *"all we're doing is putting qty and
+replacement cost and letting their formula do the work on their template
+only. nothing else on our pdf or xls changes."*
 
-**1. Write STATIC VALUES over their formulas — including column J.** The file
-we produce carries no formula we did not author, and we author none. This is
-rule 2b applied to someone else's template, and it deletes the cached-value
-risk outright: a reader that never recalculates sees the same numbers as one
-that does.
+**1. THEIR FORMULAS STAY. We fill two money cells and nothing else.** Write
+**F (Quantity Lost)** and **I (Cost to Replace Pre-Tax, each)**; their sheet
+computes **J** and **I7**. Do not write J. Do not write I7. Do not clear D4.
 
-> **I was wrong about the lock, and told the backend so.** I said writing J
-> would mean unprotecting their sheet. It does not. Sheet protection is a
-> flag Excel's UI honours; a file writer ignores it. **Verified** against the
-> real template: openpyxl wrote 1899.99 into the locked J9, the sheet came
-> back still protected, all 5 data validations intact, `vbaProject.bin`
-> still present with `keep_vba=True`.
+The owner's reasoning is the deciding one and it is right: a file with our
+numbers hard-coded where their formulas used to be is a lookalike, not their
+template, and the entire point of shipping their layout is that it behaves
+like theirs on the other side. My earlier draft of this ruling said the
+opposite — static values over everything — and it is withdrawn. I had sent
+that to the backend; a correction went with this.
 
-The one real consequence, which is correct for an export and worth stating
-anyway: **the sheet no longer self-updates.** Edit a quantity in Excel and the
-total will not follow, because there is nothing left to recalculate. Same
-property our own .xlsx has had all along — an export is a snapshot of what the
-web UI produced, not a live model.
+> A dead note, kept because it was sent: I also told the backend that writing
+> J would need the sheet unprotected. That was wrong too — protection is a
+> flag Excel's UI honours and a file writer ignores, verified by writing into
+> the locked J9. It no longer matters, because we are not writing J.
+
+**⚠ THE ONE THING THIS BREAKS, AND THE FIX — both verified on the real file.**
+A library-written workbook stores the formula with an EMPTY cached value
+(openpyxl emits `<c r="J9"><f>…</f><v></v></c>`), so **anything that reads
+the file without recalculating sees no money at all**: J9, J10 and I7 all read
+back as `None`. Excel recalculates on open and is fine; a parser does not.
+This has probably never bitten Xactimate before, because until now every file
+reaching their importer was filled in by a human IN Excel, which writes the
+cached values on save. We are the first client that isn't Excel.
+
+The fix keeps the ruling intact: **write the formula AND fill its cached value
+slot.** Post-process `xl/worksheets/sheet1.xml` and replace the empty `<v></v>`
+on the cells we touched with the computed number. **Verified end to end:** the
+formula reads back as `=IF(F9*I9 > 0,ROUND(F9*I9,2),"")`, a value-only reader
+sees `J9 = 1899.99`, `J10 = 338.0`, `I7 = 2237.99`, and macros, all 5
+validations and sheet protection survive. Their formula is still the authority
+— open it in Excel and it recomputes to exactly the same figure — and a reader
+that never evaluates it still gets the right answer.
+
+Compute the cached numbers the way their formula does, or the two disagree:
+`round(rcv × qty, 2)` per line, then `I7` = the sum of those rounded line
+values. Not sum-then-round.
+
+**Nothing on our own .xlsx or PDF changes.** This export is additive; the
+adjuster picks. Owner's words: *"nothing else on our pdf or xls changes."*
 
 **2. Write OUR room names through. No mapping table.** Their `ROOMS` list is a
 UI dropdown, and a data validation constrains TYPING in Excel — it does not
@@ -124,9 +149,10 @@ PRE-TAX:
 
 | Cell | Write | Never |
 |---|---|---|
-| I (Cost to Replace Pre-Tax, each) | `rcv` — per-unit, pre-tax | `rcv_total_incl` (carries tax), `acv` |
-| J (Total Cost) | `round(rcv × quantity, 2)` | `rcv_total_incl`, `acv_total_incl` |
-| I7 (Total Estimated Replacement Cost) | the sum of the J values AS WRITTEN | our claim total (tax-inclusive AND depreciated) |
+| **I** (Cost to Replace Pre-Tax, each) | `rcv` — per-unit, pre-tax | `rcv_total_incl` (carries tax), `acv` |
+| **F** (Quantity Lost) | `quantity` | — |
+| J (Total Cost) | *their formula* — we write only its cached value, `round(rcv × quantity, 2)` | a static value replacing the formula |
+| I7 (Total Est. Replacement Cost) | *their formula* — cached value only, the sum of the rounded line values | our claim total (tax-inclusive AND depreciated) |
 
 Three details that decide whether the number is right:
 
@@ -151,7 +177,8 @@ On this template what was there is a live formula — our "blank" unpriced row
 came back still holding `=IF(F11*I11 > 0,ROUND(F11*I11,2),"")`. Use
 `ws.cell(row, column).value = None`.
 
-**The unused rows must be cleared, all the way to 5008.** Every data row ships
+**The unused rows must be cleared, all the way to 5008** — this one is
+unaffected by the reversal above, and matters more now. Every data row ships
 pre-numbered in column A (1…5000) and pre-loaded with the J formula. Write 57
 lines and the other 4,943 are still numbered and still carry formulas. The
 workbook itself copes — `lastRow` keys off column E — but a positional reader
