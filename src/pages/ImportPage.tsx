@@ -400,10 +400,20 @@ export default function ImportPage() {
             ) : parsed.header_row === false || parsed.headers.length === 0 ? (
               <div className="k-skipline" style={{ marginTop: 12 }}>
                 <Icon d={I.info} size={13} />
+                {/*
+                  * SAYS ONLY WHAT IS TRUE IN BOTH CASES. `header_row: false`
+                  * now arrives two ways (BACKEND-PROMPTS 39): row 1 held
+                  * values, so the columns are numbered and nothing is
+                  * suggested; or row 1 was all labels, so its text DOES name
+                  * the columns and it rides along as a deselected
+                  * `likely_heading` row. Claiming the columns are numbered,
+                  * or that nothing was guessed, is wrong in the second. The
+                  * table underneath shows which it is.
+                  */}
                 <span>
-                  This file has no header row, so the columns are numbered and Kevin had no names
-                  to guess from — every row is here, nothing was skipped. Set the columns below,
-                  or add a header row and upload again.
+                  Kevin didn’t find a header row in this file — every row is here, nothing was
+                  skipped. Check the columns below and set any Kevin hasn’t, or add a header row
+                  and upload again.
                 </span>
               </div>
             ) : null}
