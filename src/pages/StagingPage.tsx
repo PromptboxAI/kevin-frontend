@@ -1335,9 +1335,28 @@ export default function StagingPage() {
         <div style={FOOT}>
           <div style={FOOT_NOTE}>
             {isProcessed ? (
+              /* It did NOT all become line items, and saying so sent people
+                 hunting for lines that were never created. A context or
+                 duplicate set promotes to nothing by design -- name that, and
+                 name the screen that can still act on it, because this one
+                 cannot once it has run. */
               <>
-                Already processed — every set here became a line item. The grouping stays as a
-                record of what was submitted; corrections happen on the worksheet row.
+                Already processed — {fmtInt(itemSets.length)} of {fmtInt(groups.length)} sets
+                became line items.{' '}
+                {groups.length - itemSets.length > 0 ? (
+                  <>
+                    The other {fmtInt(groups.length - itemSets.length)} were set aside as context
+                    shots or duplicates and produced nothing. The grouping is fixed now; to put
+                    one of those on the worksheet, open it on the{' '}
+                    <Link className="k-link" to={`/claims/${claimId}/photos`}>
+                      Photos tab
+                    </Link>{' '}
+                    and choose <strong>Make this a line item</strong>.
+                  </>
+                ) : (
+                  <>The grouping stays as a record of what was submitted.</>
+                )}{' '}
+                Corrections to an item happen on its worksheet row.
               </>
             ) : (
               <>

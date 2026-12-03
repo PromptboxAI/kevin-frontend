@@ -13,7 +13,8 @@ import { isPdfUrl } from '../lib/receipt-rules'
 import { ApiError, api, retryUnlessMissing } from '../lib/api'
 import { attachItemPhotos, detachItemPhotos } from '../lib/evidence'
 import { createBlankRow } from '../lib/mutations'
-import { getStaging, reclassifyGroup } from '../lib/staging'
+import { deleteStagingPhoto, getStaging, reclassifyGroup } from '../lib/staging'
+import { deleteConflictCopy } from '../lib/staging-copy'
 import { fmtConfidence, fmtUSD } from '../lib/format'
 import { getClaimPhotos } from '../lib/photos'
 import { numberRows } from '../lib/rows'
@@ -749,6 +750,39 @@ function PhotoDetail({
   const [notice, setNotice] = useState<string | null>(null)
   const bucket = bucketOf(photo)
 
+  /*
+   * CAN STAGING EVEN SHOW THIS PHOTO? Usually not, and we were sending
+   * people there anyway.
+   *
+   * `GET /v1/claims/{id}/staging` answers with the claim's LATEST session and
+   * nothing else, while a claim has many (rule 22: a second drop appends). An
+   * excluded set's photo is also byte-identical to a never-processed one on
+   * this payload -- both read `state: 'staged', status: 'clustered'` forever
+   * (see bucketOf) -- so the photo alone cannot say which it is.
+   *
+   * "Find it in staging" therefore fired for all of them, and for most it
+   * landed on a different session, where the photo is not present and nothing
+   * can be selected. Owner, having followed it: "it sends me to staging and i
+   * see them all and I can click on them but I can't do anything to them
+   * there as well... my only option is to go back to worksheet which doesn't
+   * help me." He was looking at another session's photos the whole time.
+   *
+   * The session answers it, so fetch it: same cache key as staging and the
+   * pending alert, so it is usually already in hand.
+   */
+  const staged = useQuery({
+    queryKey: ['staging', claimId],
+    queryFn: () => getStaging(claimId),
+    enabled: bucket === 'pending',
+    retry: retryUnlessMissing,
+    staleTime: 30_000,
+  })
+  const inLatest = staged.data != null && staged.data.id === photo.session_id
+  /** Staging can show it AND still act on it. */
+  const liveInStaging = inLatest && staged.data?.status !== 'processed'
+  /** Its own session ran, so its set was excluded. */
+  const setAside = inLatest && staged.data?.status === 'processed'
+
   /**
    * The only removal this screen offers.
    *
@@ -852,6 +886,37 @@ function PhotoDetail({
     },
     onError: () =>
       setNotice('Could not make a line item from that photo. Nothing was changed.'),
+  })
+
+  /*
+   * DELETE A STAGED PHOTO, from the screen the adjuster is already on.
+   *
+   * Owner, twice: "I should have control over photos, can delete, etc from
+   * photos tab." This is the half of that which exists -- the API deletes a
+   * staging photo and refuses (409) once it is promoted or its session has
+   * run, which is rule 22 holding: processed evidence is excluded from the
+   * worksheet, never destroyed. So the button is offered on exactly the
+   * photos the server will accept, and a 409 that slips through anyway (the
+   * session processed in another tab) is surfaced in the server's own words
+   * rather than swallowed.
+   */
+  const [armDelete, setArmDelete] = useState(false)
+  const removePhoto = useMutation({
+    mutationFn: () => deleteStagingPhoto(claimId, photo.photo_id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['claim-photos', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['staging', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
+      onClose()
+    },
+    onError: (e: unknown) => {
+      setArmDelete(false)
+      setNotice(
+        e instanceof ApiError && e.status === 409
+          ? deleteConflictCopy(e.detail)
+          : 'Could not delete that photo. Nothing was changed.',
+      )
+    },
   })
 
   const unlink = useMutation({
@@ -994,22 +1059,47 @@ function PhotoDetail({
               </button>
             </>
           ) : bucket === 'pending' ? (
+            /*
+             * SAY WHICH, AND ONLY OFFER THE LINK WHEN IT GOES SOMEWHERE.
+             *
+             * This gave both reasons at once -- "the session has not been
+             * processed yet, or its set was set aside" -- and pointed at
+             * staging for either. Two thirds of the time that is a dead end
+             * (see the reachability note above). Now the link appears only
+             * when staging holds this photo's session AND can still act on
+             * it; otherwise the panel names the reason and points at its own
+             * footer, where "Make this a line item" resolves it without a
+             * trip anywhere.
+             */
             <div style={{ fontSize: 12, color: 'var(--k-fg-3)', lineHeight: 1.55 }}>
-              This photo is in a staging session and has produced no line item, so it adds
-              nothing to the claim total. That is either because the session has not been
-              processed yet, or because its set was set aside as a context shot or a duplicate —
-              open staging to see which, and to change it.
-              <div style={{ marginTop: 8 }}>
-                {/* Carries the photo id so staging can scroll to ITS set and
-                    mark it. "Open staging" landed you at the top of a
-                    200-set grid to go hunting for the one you came from. */}
-                <Link
-                  className="k-link"
-                  to={`/claims/${claimId}/staging?photo=${photo.photo_id}&from=photos`}
-                >
-                  Find it in staging <Icon d={I.chevright} size={11} />
-                </Link>
-              </div>
+              {liveInStaging ? (
+                <>
+                  This photo is in a staging session that has not been processed yet, so it has
+                  produced no line item. Group &amp; stage is where that is decided.
+                  <div style={{ marginTop: 8 }}>
+                    {/* Carries the photo id so staging can scroll to ITS set and
+                        mark it. "Open staging" landed you at the top of a
+                        200-set grid to go hunting for the one you came from. */}
+                    <Link
+                      className="k-link"
+                      to={`/claims/${claimId}/staging?photo=${photo.photo_id}&from=photos`}
+                    >
+                      Find it in staging <Icon d={I.chevright} size={11} />
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {setAside
+                    ? 'Its set was set aside as a context shot or a duplicate when this upload was processed, so it produced no line item.'
+                    : staged.isPending
+                      ? 'This photo produced no line item.'
+                      : 'This photo came in on an earlier upload, which has already been processed, so it produced no line item.'}{' '}
+                  It adds nothing to the claim total, and nothing in Group &amp; stage can change
+                  that now — it only ever shows the most recent upload. To put this photo on
+                  the worksheet, use <strong>Make this a line item</strong> below.
+                </>
+              )}
             </div>
           ) : (
             <div style={{ fontSize: 12, color: 'var(--k-fg-3)', lineHeight: 1.55 }}>
@@ -1043,6 +1133,35 @@ function PhotoDetail({
             {promote.isPending ? 'Creating…' : 'Make this a line item'}
           </button>
         )}
+
+        {/* Only where the server allows it, and never on one click -- this
+            one really is gone. */}
+        {liveInStaging ? (
+          armDelete ? (
+            <>
+              <button
+                type="button"
+                className="k-btn k-btn--danger"
+                disabled={removePhoto.isPending}
+                onClick={() => removePhoto.mutate()}
+              >
+                {removePhoto.isPending ? 'Deleting…' : 'Delete permanently'}
+              </button>
+              <button type="button" className="k-btn k-btn--ghost" onClick={() => setArmDelete(false)}>
+                Keep it
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="k-btn k-btn--ghost k-btn--danger"
+              title="Removes this photo from the claim for good. Only possible before its upload is processed."
+              onClick={() => setArmDelete(true)}
+            >
+              Delete photo
+            </button>
+          )
+        ) : null}
 
         {/* SAVE. The panel could show you a photo and gave you no way to keep
             it; an adjuster emailing one shot to a carrier had to screenshot it. */}
