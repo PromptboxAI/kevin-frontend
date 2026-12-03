@@ -20,6 +20,17 @@ export type ParseResponse = {
   heading_count: number
   /** field -> column index. PARTIAL by design; a visible guess beats a silent one. */
   suggested_mapping: Record<string, number>
+  /**
+   * Whether row 1 of the file was a header (BACKEND-PROMPTS 39).
+   *
+   * OPTIONAL BECAUSE IT IS NOT DEPLOYED YET, and the absence has to stay
+   * tellable from `false`: undefined means the old parser, which ate row 1
+   * unconditionally and lost an item; `false` means the new one recognised a
+   * headerless file, returned all N rows and numbered the columns, so
+   * nothing was lost. The two want opposite things on screen -- an error and
+   * a note -- which is why this is `?: boolean` and never defaulted.
+   */
+  header_row?: boolean
 }
 
 export type PreviewRow = {

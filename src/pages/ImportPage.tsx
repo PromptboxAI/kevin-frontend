@@ -118,6 +118,9 @@ export default function ImportPage() {
    * line the server never parsed, and it is the adjuster's list (rule 24d).
    */
   const headerIsData = useMemo(() => {
+    // Settled by the server once it ships the flag: `false` means it saw the
+    // headerless file and kept every row, so there is nothing to warn about.
+    if (parsed?.header_row !== undefined) return false
     const cells = parsed?.headers ?? []
     return cells.some((c) => {
       const v = c.trim()
@@ -394,12 +397,13 @@ export default function ImportPage() {
                   worksheet.
                 </Alert>
               </div>
-            ) : parsed.headers.length === 0 ? (
+            ) : parsed.header_row === false || parsed.headers.length === 0 ? (
               <div className="k-skipline" style={{ marginTop: 12 }}>
                 <Icon d={I.info} size={13} />
                 <span>
                   This file has no header row, so the columns are numbered and Kevin had no names
-                  to guess from. Set them below, or add a header row and upload again.
+                  to guess from — every row is here, nothing was skipped. Set the columns below,
+                  or add a header row and upload again.
                 </span>
               </div>
             ) : null}
