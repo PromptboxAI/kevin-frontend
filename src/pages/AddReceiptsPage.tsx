@@ -166,17 +166,27 @@ export default function AddReceiptsPage() {
   /*
    * EVERY outcome opens the panel, not just an upload.
    *
-   * This listed only batches, rejections and an in-flight upload -- so when
-   * the local filter dropped everything the adjuster picked (a folder instead
-   * of a zip, a .heic Windows named .HEIC.jpg, a zip holding no receipts) the
-   * page said nothing whatsoever and looked broken. A silent drop is the one
-   * thing upload is never allowed to do.
+   * This listed only batches, rejections and an in-flight upload, and the
+   * omission that mattered was `error`. A FAILED upload set the error, then
+   * cleared `uploading` in its finally -- at which point nothing in this
+   * expression was true any more, the panel unmounted, and it took the error
+   * message and the "Try N again" button with it. The screen snapped back to
+   * a bare dropzone, so a receipt upload that failed and one that was never
+   * attempted looked exactly alike. That is what "it just won't work" was.
+   *
+   * The rest cover a pick the local filter emptied: a folder instead of a
+   * zip, a zip holding no receipts, a file type the route cannot read.
+   *
+   * A silent drop is the one thing upload is never allowed to do, so this
+   * errs the other way: anything that happened at all opens the panel.
    */
   const started =
     batchIds.length > 0 ||
     rejected.length > 0 ||
     uploading !== null ||
     expanding !== null ||
+    error !== null ||
+    unsent.length > 0 ||
     skipped.length > 0 ||
     folders.length > 0 ||
     zipJunk > 0 ||
@@ -279,7 +289,13 @@ export default function AddReceiptsPage() {
                       ? totals.total
                         ? progressLine(totals)
                         : 'Reading receipts…'
-                      : 'Nothing new to read'}
+                      : /* No batch came back. Say which of the two it was --
+                           "Nothing new to read" over a red failure panel read
+                           as though the upload had been fine and the receipts
+                           were simply already on the claim. */
+                        error || zipError
+                        ? 'Nothing was uploaded'
+                        : 'Nothing new to read'}
                 </strong>
                 {expanding || uploading || (batchIds.length && !totals.finished) ? (
                   <div className={`k-progress${totals.total || uploading || expanding ? '' : ' k-progress--busy'}`} style={{ width: 220 }}>
