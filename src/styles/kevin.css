@@ -4468,8 +4468,48 @@
     .k-wi-step--done { color: var(--k-fg-3); }
     .k-wi-step--done .k-wi-step-n { background: var(--k-ok); color: #fff; }
     .k-wi-filebar { display: flex; align-items: center; gap: 9px; padding: 10px 14px; background: var(--k-bg-2); border: 1px solid var(--k-line); border-radius: 9px; }
-    .k-wi-maprow { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--k-line); }
-    .k-wi-maprow:last-child { border-bottom: 0; }
+    /* Map the columns. The field-first flex row this replaces put nine
+       selects on one line, which ran off the card, above sample rows printed
+       as one dot-joined string -- so no value ever sat under the control that
+       governed it. A table in the FILE's column order fixes both at once. */
+    .k-wi-grid {
+      margin-top: 14px; border: 1px solid var(--k-line); border-radius: 9px;
+      overflow: auto; max-height: 460px;
+    }
+    .k-wi-table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; width: max-content; min-width: 100%; }
+    .k-wi-table th, .k-wi-table td {
+      border-bottom: 1px solid var(--k-line); border-right: 1px solid var(--k-line);
+      padding: 7px 10px; text-align: left; vertical-align: top;
+      max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .k-wi-table th:last-child, .k-wi-table td:last-child { border-right: 0; }
+    .k-wi-table tbody tr:last-child td { border-bottom: 0; }
+    .k-wi-table thead th {
+      position: sticky; top: 0; z-index: 2;
+      background: var(--k-bg-3); vertical-align: bottom; white-space: normal;
+    }
+    .k-wi-colname {
+      font-size: 10.5px; font-weight: 600; color: var(--k-fg-4);
+      text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .k-wi-table thead th .k-fselect { width: 100%; min-width: 124px; }
+    /* Unclaimed columns stay quiet, so which ones are actually coming in
+       reads at a glance rather than by checking nine dropdowns. */
+    .k-wi-table td { color: var(--k-fg-4); }
+    .k-wi-table th[data-mapped] .k-wi-colname { color: var(--k-accent); }
+    .k-wi-table td[data-mapped] { color: var(--k-fg-2); }
+    .k-wi-table tbody tr:hover td { background: var(--k-bg-2); }
+    .k-wi-table tr[data-off] td { opacity: 0.45; text-decoration: line-through; }
+    /* The row number and its tick stay put while the columns scroll sideways:
+       one cell, so there is no second sticky offset to keep in step. */
+    .k-wi-c-n { position: sticky; left: 0; z-index: 1; background: var(--k-bg); }
+    .k-wi-table thead .k-wi-c-n { z-index: 3; background: var(--k-bg-3); }
+    .k-wi-pick {
+      display: flex; align-items: center; gap: 8px; cursor: pointer;
+      font-family: var(--k-font-mono); font-size: 10.5px; color: var(--k-fg-4);
+    }
+    .k-wi-c-flag { white-space: nowrap; }
     .k-wi-rows { max-height: 340px; overflow-y: auto; border-top: 1px solid var(--k-line); }
     .k-wi-row { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--k-line); font-size: 12.5px; cursor: pointer; }
     .k-wi-row:last-child { border-bottom: 0; }

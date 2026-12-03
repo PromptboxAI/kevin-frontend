@@ -82,6 +82,42 @@ export default function ImportPage() {
     null,
   )
 
+  /*
+   * THE FILE'S COLUMNS, widest row wins. A ragged CSV (a short heading row,
+   * a trailing comma) would otherwise lose its last columns from the mapper
+   * while `toBulkRow` still reads them by index.
+   */
+  const columnLabels = useMemo(() => {
+    if (!parsed) return [] as string[]
+    const width = Math.max(
+      parsed.headers.length,
+      ...parsed.rows.slice(0, 200).map((r) => r.cells.length),
+      0,
+    )
+    return Array.from(
+      { length: width },
+      (_, i) => parsed.headers[i]?.trim() || `Column ${i + 1}`,
+    )
+  }, [parsed])
+
+  /** Which field this column currently becomes, if any. */
+  const fieldAt = (col: number): MappableField | undefined =>
+    MAPPABLE.find((f) => mapping[f] === col)
+
+  /*
+   * ONE FIELD, ONE COLUMN. `mapping` is field -> column, so assigning a field
+   * here takes it off whatever column held it; clearing this column frees the
+   * field it held. Two columns claiming Description would otherwise both look
+   * set while only one of them searched.
+   */
+  const setColumnField = (col: number, field: MappableField | '') =>
+    setMapping((m) => {
+      const next: Partial<Record<MappableField, number>> = { ...m }
+      for (const f of MAPPABLE) if (next[f] === col) delete next[f]
+      if (field) next[field] = col
+      return next
+    })
+
   const fail = (label: string) => (error: unknown) =>
     setNotice(
       priceFieldRefused(error)
@@ -306,39 +342,21 @@ export default function ImportPage() {
             </div>
 
             <p className="k-claims-sub" style={{ marginTop: 12 }}>
-              Kevin guessed these columns. Check them — a wrong Description column changes what
-              gets searched, and <strong>Room stays its own column</strong> so a room name never
-              lands in the search query.
+              These are your file’s columns, in the order they appear in it. Say what each one
+              is — a wrong Description column changes what gets searched, and{' '}
+              <strong>Room stays its own column</strong> so a room name never lands in the search
+              query. A column left “—” is not imported.
             </p>
 
-            <div className="k-wi-maprow">
-              {MAPPABLE.map((field) => (
-                <label
-                  key={field}
-                  style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}
-                >
-                  <span className="k-ifield-label">{FIELD_LABEL[field]}</span>
-                  <select
-                    className="k-fselect"
-                    value={mapping[field] ?? -1}
-                    onChange={(e) => {
-                      const col = Number(e.target.value)
-                      setMapping((m) => ({ ...m, [field]: col < 0 ? undefined : col }))
-                    }}
-                  >
-                    <option value={-1}>—</option>
-                    {(parsed.headers.length
-                      ? parsed.headers
-                      : parsed.rows[0]?.cells.map((_, i) => `Column ${i + 1}`) ?? []
-                    ).map((h, i) => (
-                      <option key={i} value={i}>
-                        {h || `Column ${i + 1}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
+            {parsed.headers.length === 0 ? (
+              <div className="k-skipline" style={{ marginTop: 12 }}>
+                <Icon d={I.info} size={13} />
+                <span>
+                  This file has no header row, so the columns are numbered and Kevin had no names
+                  to guess from. Set them below, or add a header row and upload again.
+                </span>
+              </div>
+            ) : null}
 
             {mapping.rcv !== undefined ? (
               <div className="k-skipline" style={{ marginTop: 12 }}>
@@ -366,40 +384,91 @@ export default function ImportPage() {
               </div>
             ) : null}
 
-            {/* Headings are PRE-DESELECTED, never dropped: it is the adjuster's
-                list, and a wrong flag would silently delete property. */}
-            <div className="k-wi-rows" style={{ marginTop: 14 }}>
-              {parsed.rows.slice(0, 60).map((r) => (
-                <div key={r.index} className="k-wi-row" data-off={!selected.has(r.index) || undefined}>
-                  <span className="k-wi-row-n">{r.index + 1}</span>
-                  <input
-                    type="checkbox"
-                    checked={selected.has(r.index)}
-                    onChange={() =>
-                      setSelected((prev) => {
-                        const next = new Set(prev)
-                        if (next.has(r.index)) next.delete(r.index)
-                        else next.add(r.index)
-                        return next
-                      })
-                    }
-                  />
-                  <span className="k-wi-row-cells">{r.cells.join('  ·  ')}</span>
-                  {r.likely_heading ? <Badge tone="quiet">Looks like a heading</Badge> : null}
-                  {r.existing_line != null ? (
-                    <Badge tone="quiet">
-                      Already line {String(r.existing_line).padStart(4, '0')}
-                    </Badge>
-                  ) : null}
-                </div>
-              ))}
-              {parsed.rows.length > 60 ? (
-                <div className="k-wi-row" style={{ color: 'var(--k-fg-4)' }}>
-                  + {fmtInt(parsed.rows.length - 60)} more rows — all included unless you deselect
-                  them
-                </div>
-              ) : null}
+            {/* THE FILE'S COLUMNS, IN THE FILE'S ORDER, each sitting above the
+                values it governs. It used to be the other way round: nine
+                field-first selects in one flex row, which ran off the edge of
+                the card, over sample rows printed as a single dot-joined
+                string. Owner, 2026-12-03: *"we aren't mapping in order so
+                description is first drop down but its 3rd"*. You cannot map
+                columns you cannot see, and the two orders only ever agree by
+                luck. Headings are PRE-DESELECTED, never dropped: it is the
+                adjuster's list, and a wrong flag would silently delete
+                property. */}
+            <div className="k-wi-grid">
+              <table className="k-wi-table">
+                <thead>
+                  <tr>
+                    <th className="k-wi-c-n">Row</th>
+                    {columnLabels.map((label, i) => {
+                      const field = fieldAt(i)
+                      return (
+                        <th key={i} data-mapped={field ? '' : undefined}>
+                          <div className="k-wi-colname" title={label}>
+                            {label}
+                          </div>
+                          <select
+                            className="k-fselect"
+                            aria-label={`What is ${label}?`}
+                            value={field ?? ''}
+                            onChange={(e) => setColumnField(i, e.target.value as MappableField | '')}
+                          >
+                            <option value="">—</option>
+                            {MAPPABLE.map((f) => (
+                              <option key={f} value={f}>
+                                {FIELD_LABEL[f]}
+                              </option>
+                            ))}
+                          </select>
+                        </th>
+                      )
+                    })}
+                    <th className="k-wi-c-flag" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsed.rows.slice(0, 60).map((r) => (
+                    <tr key={r.index} data-off={!selected.has(r.index) || undefined}>
+                      <td className="k-wi-c-n">
+                        <label className="k-wi-pick">
+                          <input
+                            type="checkbox"
+                            checked={selected.has(r.index)}
+                            onChange={() =>
+                              setSelected((prev) => {
+                                const next = new Set(prev)
+                                if (next.has(r.index)) next.delete(r.index)
+                                else next.add(r.index)
+                                return next
+                              })
+                            }
+                          />
+                          <span>{r.index + 1}</span>
+                        </label>
+                      </td>
+                      {columnLabels.map((_, i) => (
+                        <td key={i} data-mapped={fieldAt(i) ? '' : undefined} title={r.cells[i] ?? ''}>
+                          {r.cells[i] ?? ''}
+                        </td>
+                      ))}
+                      <td className="k-wi-c-flag">
+                        {r.likely_heading ? <Badge tone="quiet">Heading</Badge> : null}
+                        {r.existing_line != null ? (
+                          <Badge tone="quiet">
+                            Line {String(r.existing_line).padStart(4, '0')}
+                          </Badge>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+            {parsed.rows.length > 60 ? (
+              <p className="k-note" style={{ marginTop: 8 }}>
+                Showing the first 60 of {fmtInt(parsed.rows.length)} rows. The rest are included
+                unless you deselect them.
+              </p>
+            ) : null}
 
             <div className="k-intake-actions">
               <button type="button" className="k-btn k-btn--ghost" onClick={() => setStep(0)}>
