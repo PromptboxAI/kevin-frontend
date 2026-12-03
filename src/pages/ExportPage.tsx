@@ -17,6 +17,7 @@ import {
   getExportJob,
   listExportJobs,
   printExport,
+  showPdfInTab,
   retryUnlessMissing,
   startExportJob,
   type ExportJob,
@@ -63,17 +64,38 @@ const PHOTOS_ONLY_LIVE = true
 
 const PER_PAGE: PhotosPerPage[] = [1, 2, 4, 6]
 
-type Format = 'xlsx' | 'pdf'
+/*
+ * THREE FORMATS, and the first two were one (owner, 2026-12-03: "in our
+ * export format we have XactContents Template and pdf. We need the Kevin
+ * Inventory Template and XactContents Template").
+ *
+ * The old "XactContents Template" was a misnomer: `?format=xlsx` is OUR
+ * worksheet, our columns, our layout -- a file XactContents happens to
+ * accept. Calling it their template implied we were filling a document of
+ * theirs, which is what the NEW option actually does: `?format=xactcontents`
+ * writes our values into Xactimate's own macro-enabled .xlsm.
+ *
+ * Two different files for two different readers, and the names now say so.
+ */
+type Format = 'xlsx' | 'xactcontents' | 'pdf'
 
 const FORMATS: { id: Format; label: string; sub: string; recommended?: boolean }[] = [
   {
     id: 'xlsx',
-    label: 'XactContents Template',
-    sub: '.xlsx · the worksheet, ready to import',
+    label: 'Kevin Inventory Template',
+    sub: '.xlsx · the worksheet, every column',
     recommended: true,
+  },
+  {
+    id: 'xactcontents',
+    label: 'XactContents Template',
+    sub: '.xlsm · Xactimate’s own template, filled in',
   },
   { id: 'pdf', label: 'PDF', sub: '.pdf · inventory, photos, or both' },
 ]
+
+/** The backend refuses past this and we would rather say so first. */
+const XACT_MAX_LINES = 5000
 
 
 export default function ExportPage() {
@@ -277,9 +299,13 @@ export default function ExportPage() {
       void queryClient.invalidateQueries({ queryKey: ['claims'] })
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? `The export failed — HTTP ${err.status}.${err.requestId ? ` Reference ${err.requestId}.` : ''}`
-          : 'The export failed.',
+        /* The XactContents template holds 5,000 rows and the server refuses
+           past it. Name the other format rather than print a status code. */
+        err instanceof ApiError && err.status === 413
+          ? 'This claim has more lines than the XactContents template holds (5,000). Use the Kevin Inventory Template, which has no row limit.'
+          : err instanceof ApiError
+            ? `The export failed — HTTP ${err.status}.${err.requestId ? ` Reference ${err.requestId}.` : ''}`
+            : 'The export failed.',
       )
     } finally {
       setBusy(false)
@@ -288,8 +314,10 @@ export default function ExportPage() {
 
   const exportLabel =
     format === 'xlsx'
-      ? 'Export XactContents .xlsx'
-      : pdfContents === 'packet'
+      ? 'Export Kevin Inventory .xlsx'
+      : format === 'xactcontents'
+        ? 'Export XactContents .xlsm'
+        : pdfContents === 'packet'
         ? 'Export PDF — inventory + photos'
         : pdfContents === 'photos'
           ? 'Export PDF — photos'
@@ -455,11 +483,28 @@ export default function ExportPage() {
             </section>
 
             {format === 'xlsx' ? (
+              <p className="k-export-hint">
+                Kevin’s own layout — every line and every column, the worksheet as you see it.
+                XactContents accepts it, and it is the one to keep for your own file. For photos,
+                choose PDF.
+              </p>
+            ) : format === 'xactcontents' ? (
               <>
                 <p className="k-export-hint">
-                  The worksheet only — every line, ready for the XactContents importer. For photos,
-                  choose PDF.
+                  Xactimate’s own import template with this claim’s lines written into it — their
+                  columns, their formulas, their macros, left alone. The worksheet only; for
+                  photos, choose PDF.
                 </p>
+                {/* The server refuses past 5,000. Saying it here beats a 413
+                    after the adjuster has waited for a file. */}
+                {typeof claim.data?.item_count === 'number' &&
+                claim.data.item_count > XACT_MAX_LINES ? (
+                  <p className="k-export-hint k-export-hint--warn">
+                    This claim has {fmtInt(claim.data.item_count)} lines and the template holds{' '}
+                    {fmtInt(XACT_MAX_LINES)}. Use the Kevin Inventory Template instead — it has no
+                    row limit.
+                  </p>
+                ) : null}
                 {/*
                   * THE ONE RECOVERY STEP FOR AN IMPORT THAT WON'T TAKE.
                   *
@@ -810,7 +855,19 @@ function JobLine({
               if (until && Date.parse(until) <= Date.now()) {
                 e.preventDefault()
                 onRefresh()
+                return
               }
+              /*
+               * A PREVIEW OPENS; A DOWNLOAD DOWNLOADS. This <a> pointed both
+               * at the same signed URL, which is served `attachment` -- so
+               * "Open preview" opened a tab, the tab saw the header, and it
+               * closed itself and saved the file instead. Download PDF is
+               * left exactly as it was: that one SHOULD save.
+               */
+              if (!job.preview) return
+              e.preventDefault()
+              const tab = window.open('', '_blank')
+              void showPdfInTab(tab, job.download_url as string)
             }}
           >
             <Icon d={job.preview ? I.eye : I.download} size={12} />{' '}

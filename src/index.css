@@ -771,6 +771,14 @@
   line-height: 1.5;
   margin: 0;
 }
+/* A hint that is a blocker: this export will be refused as things stand. */
+.k-export-hint--warn {
+  color: var(--k-fg-2);
+  background: var(--k-alert-wait-bg);
+  border: 1px solid var(--k-alert-wait-line);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
 
 .k-ws-note {
   padding: 0 16px;

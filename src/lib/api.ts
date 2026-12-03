@@ -387,9 +387,74 @@ export type ExportResult = {
  * an undeclared param silently, so callers verify against X-Export-Contents
  * rather than trusting the query string (FRONTEND.md "Photo packet").
  */
+/**
+ * Open a finished export in the browser instead of saving it.
+ *
+ * A PREVIEW IS A LOOK, and this one downloaded. Owner, 2026-12-03: *"it
+ * started to open the browser stopped and then downloaded it."* That is
+ * exactly what a tab does when it lands on a response marked
+ * `Content-Disposition: attachment` -- it opens, reads the header, closes
+ * itself and saves the file. Our export route marks every format attachment
+ * (services/preferences.py), and the job card's "Open preview" was a plain
+ * <a href> pointing at that URL.
+ *
+ * A blob URL has no Content-Disposition -- only the blob's own MIME type --
+ * so fetching the bytes and handing the tab a `application/pdf` blob renders
+ * it in the viewer, which is what the direct (non-job) preview has always
+ * done. The type is forced rather than inherited: storage that answers
+ * `application/octet-stream` would download again, and the caller already
+ * knows this is a PDF.
+ *
+ * THE TAB IS OPENED BY THE CALLER, synchronously inside the click -- a
+ * pop-up blocker only allows `window.open` during the gesture, and the
+ * gesture is gone by the time the bytes arrive.
+ *
+ * FALLS BACK TO NAVIGATING. The signed URL is on a storage host, so a
+ * missing CORS header fails the fetch; rather than leave the adjuster with a
+ * blank tab, we point it at the original URL and they get today's behaviour.
+ * Worst case is no worse than before.
+ */
+export async function showPdfInTab(tab: Window | null, url: string): Promise<void> {
+  if (!tab) throw new Error('Your browser blocked the new tab. Allow pop-ups for kevin.co.')
+  try {
+    tab.document.body.style.cssText = 'font:14px system-ui,sans-serif;color:#555;padding:32px'
+    tab.document.body.textContent = 'Opening the preview…'
+  } catch {
+    /* already navigated, or blocked mid-write */
+  }
+  let blob: Blob
+  try {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(String(response.status))
+    blob = await response.blob()
+  } catch {
+    if (!tab.closed) tab.location.href = url
+    return
+  }
+  const pdf = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })
+  const objectUrl = URL.createObjectURL(pdf)
+  if (tab.closed) {
+    URL.revokeObjectURL(objectUrl)
+    return
+  }
+  tab.location.href = objectUrl
+  // Long enough for a reload or a Save from the viewer's own toolbar.
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10 * 60_000)
+}
+
+/**
+ * The three things an adjuster can download (owner, 2026-12-03).
+ *
+ * `xlsx` is KEVIN'S OWN worksheet and always was -- the menu used to label it
+ * "XactContents Template", which it is not: it is our layout, with our
+ * columns, which XactContents happens to accept. `xactcontents` is the new
+ * one: Xactimate's own .xlsm template with our values written into it.
+ */
+export type ExportFormat = 'xlsx' | 'xactcontents' | 'pdf'
+
 export async function downloadExport(
   claimId: string,
-  format: 'xlsx' | 'pdf' = 'xlsx',
+  format: ExportFormat = 'xlsx',
   options: ExportOptions = {},
 ): Promise<ExportResult> {
   const qs = new URLSearchParams({ format })
@@ -399,9 +464,18 @@ export async function downloadExport(
   }
   if (format === 'pdf' && options.letterhead === false) qs.set('letterhead', 'false')
   if (options.sort === 'room') qs.set('sort', 'room')
+  /*
+   * The extension is NOT the format name. `xactcontents` returns an .xlsm --
+   * Xactimate's own template is macro-enabled, and we fill that file rather
+   * than rebuild it, so the macros ride along (BACKEND-PROMPTS 31, and the
+   * owner's ruling: "we can't erase them, thats the point of using their
+   * template"). A file saved as `.xactcontents` would open in nothing.
+   */
   const headers = await downloadBinary(
     `/v1/claims/${encodeURIComponent(claimId)}/export?${qs.toString()}`,
-    `${claimId}-inventory.${format}`,
+    format === 'xactcontents'
+      ? `${claimId}-xactcontents.xlsm`
+      : `${claimId}-inventory.${format}`,
   )
   const photos = headers.get('X-Export-Photos')
   return {
