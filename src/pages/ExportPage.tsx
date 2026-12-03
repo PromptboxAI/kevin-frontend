@@ -455,10 +455,37 @@ export default function ExportPage() {
             </section>
 
             {format === 'xlsx' ? (
-              <p className="k-export-hint">
-                The worksheet only — every line, ready for the XactContents importer. For photos,
-                choose PDF.
-              </p>
+              <>
+                <p className="k-export-hint">
+                  The worksheet only — every line, ready for the XactContents importer. For photos,
+                  choose PDF.
+                </p>
+                {/*
+                  * THE ONE RECOVERY STEP FOR AN IMPORT THAT WON'T TAKE.
+                  *
+                  * Not a disclaimer, and not hedging: it is a real fix for a
+                  * whole category of failure we cannot test for. Every file
+                  * XactContents has ever successfully ingested was written BY
+                  * EXCEL. Ours is written by a library, and nobody here has a
+                  * Xactimate licence to check what that costs us -- Xactware
+                  * documents none of it (their import article never names a
+                  * file extension, never mentions blank rows or extra
+                  * columns, and lists no columns at all).
+                  *
+                  * Opening and re-saving once in Excel normalises the
+                  * container natively and writes every cached value, so it
+                  * settles extension quirks, stripped metadata and
+                  * uncalculated formulas in a single adjuster action. One
+                  * line here is worth more than three guesses in the writer.
+                  *
+                  * Delete it the day someone imports a two-row file and finds
+                  * it was never needed. See BACKEND-PROMPTS.md section 31.
+                  */}
+                <p className="k-export-hint">
+                  If Xactimate won’t take the file, open it in Excel and save it once, then import
+                  again.
+                </p>
+              </>
             ) : (
               <>
                 {/* Two independent toggles, as Xactimate's report picker works:
