@@ -28,9 +28,43 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ## 36. An order total filed as `rcv` is taxed twice — LIVE, on the Hansen claim
 
-**Status:** new, 2026-12-03. **Found in the backend's own reply to prompt 34,
-where it appears as an aside**, and it is not an aside. Raised with them the
-same hour.
+**Status: CONFIRMED by the backend the same day, and narrower than this prompt
+first claimed.** The fix needs the owner — it changes a reader prompt — and
+so does correcting the 274 existing lines. Nothing has been changed.
+
+**What they verified, against the stored card images on `hansen-contents-1`:**
+
+- **It is real.** Line 1 (Easy-Off) is filed at $2.81 and the card prints
+  *"$2.81 Order total"*. Line 6 (HALLS) is filed at $10.31 against
+  *"$10.31 Order total"*. The reader files the order total verbatim as the
+  unit price.
+- **CORRECTION to this prompt: the error is not one-directional, and "always
+  ~8.6% over" was wrong.** The order total carries tax and shipping **and has
+  discounts already taken off**, so a filed price can be too LOW as well as
+  too high — $2.81 for a 32 oz Easy-Off is below its regular price. Only 14%
+  of the 274 priced lines end in retail cents (.99/.97/.49/.00), which fits
+  tax-inclusive totals. The contract asks for the **regular** unit price
+  (§5e: discounts and sale prices are never applied), so the figure misses on
+  three counts at once, not one.
+- **CORRECTION: nothing is being double-taxed today.** `hansen-contents-1` has
+  **no tax rate set (NULL)**, so the worksheet adds nothing on top. **This
+  makes it a landmine rather than a non-issue** — CLAUDE.md has the loss ZIP
+  resolving the rate, so the day a rate lands on that claim the double count
+  appears retroactively across all 405 lines, with no edit to blame it on.
+- **Scope: one claim.** `hansen-contents-1` (405 lines, all Amazon
+  order-history cards, uploaded 12-03) is the affected one. `68-sweetgum-ln`
+  (46 lines, itemized Home Depot receipts — *"3-STEP PRO STEP STOOL 69.97"*)
+  and `hansen-contents` (49 lines, itemized retail orders) carry real unit
+  prices. Whether `hansen-contents-1` was ever **exported** is unchecked, and
+  that is the question that matters most.
+
+**Their proposed fix:** the reader prompt already says a total is never an
+item; on a one-item card the order total is the only price there and the model
+files it anyway. So flag it (`receipt_unreadable`) rather than file it — which
+means a reader-prompt or schema change, and that needs the owner.
+
+Original ask, 2026-12-03. **Found in the backend's reply to prompt 34, where it
+appears as an aside**, and it is not an aside. Raised with them the same hour.
 
 Their words, reporting on `hansen-contents-1` (327 Amazon order-history
 cards): *"A one-item card files the order total, which likely includes tax."*
