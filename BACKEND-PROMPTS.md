@@ -80,6 +80,102 @@ starting new ones", not "cancel".
 
 ## 31. A second .xlsx layout: the XactContents Import Template
 
+### AMENDED 2026-12-02 — a fresh copy was pulled from a live install
+
+The owner re-downloaded the template from Xactimate. It is in the repo at
+`docs/carrier-templates/xactcontents-import-template-v4.0.xlsm`. Everything
+in this amendment is read from that file, not from documentation about it.
+
+**It is still Template Version 4.0** (cell A1 says so). The 2004 lineage was
+not neglect, and the version question is closed: v4.0 IS current. The mapping
+in the original ask below is confirmed, column for column.
+
+**But it is an `.xlsm`, not an `.xls`** — a macro-enabled OOXML workbook
+carrying `xl/vbaProject.bin`. That answers the format half of question 5: what
+Xactimate hands out TODAY is .xlsm. Whether the importer also accepts a plain
+.xlsx of the same layout is still unverified, and now matters more, because
+writing with openpyxl means choosing whether to carry the macros through
+(`keep_vba=True`) or drop them.
+
+#### Three things in the file change the plan
+
+**1. Column J is THEIRS. Do not write it.** Every row carries
+`=IF(F9*I9 > 0,ROUND(F9*I9,2),"")`, and **J9 is the only LOCKED cell in the
+row** on a protected sheet — A through I are unlocked, J is not. They could
+not have said it more plainly: we fill **Quantity Lost (F)** and **Cost to
+Replace Pre-Tax (I)**, and their sheet computes Total Cost. The original mapping
+had J ← `ext_cost`; that is wrong, and doing it at all would mean
+unprotecting their sheet.
+
+**2. Question 2 is answered: `I7` IS a live formula**, `=SUM(J9:J5008)`.
+Never overwrite it.
+
+**⚠️ The one risk both of those create.** openpyxl writes no CACHED value for
+a formula, so a reader that does not recalculate sees J and I7 as empty. Excel
+and anything using it will recalculate; a bare XML parser will not. This is
+exactly the hazard rule 2b was written about, except inverted — there the
+formulas were ours to remove, here they are theirs and locked. **Add it to the
+five-minute import test: does a file whose J column holds uncalculated
+formulas import with the right money, or does it land as zeroes?** If zeroes,
+we must unprotect the sheet and write static values, and say so in the commit.
+
+**3. Room (column B) is a CLOSED DROPDOWN, not free text.** `ROOMS` =
+`PrefilledInformation!$A$81:$A$114`, 34 entries (one of them, `Patio`,
+duplicated in their own list):
+
+> Apartment · Attic · Auto · Basement · Bathroom · Bedroom · Closet · Dining ·
+> Entry · Exterior · Family · Foyer · Game · Garage · Hall · Kitchen · Laundry ·
+> Living · Master Bath · Master Bedroom · Mud · Nursery · Office · Pantry ·
+> Patio · Play · Pool · Porch · Shop · Storage · Theater · Utility · Workout
+
+Note the bare forms: **"Living", not "Living Room"**. Our Room/Area is free
+text on purpose (CLAUDE.md: houses have arbitrary room names), so most of our
+values will not match a name on that list. **This needs an owner decision**,
+and the two honest options are:
+
+- *Map to the nearest listed name and leave the rest blank.* "Living Room" →
+  "Living" is safe; "Kevin's workshop" → blank. A blank room imports; an
+  invalid dropdown value may not.
+- *Write our text through regardless* and let the importer take it or refuse
+  it. Only sane if the five-minute test shows it tolerates off-list values.
+
+Either way the mapping table is ours to own and belongs beside the export, not
+buried in a writer. Nothing is lost by blanking: our own .xlsx goes alongside
+and carries the real room.
+
+#### Smaller findings, all verified
+
+- **5,000 data rows** (9…5008) — question 3's ceiling is real, confirmed.
+- **Column A is pre-numbered 1…5000.** Safe to overwrite with our line numbers:
+  the workbook finds the end of data from **column E**, not A (`lastRow` =
+  last non-empty cell in `E8:E5008`). So question 1 is settled on the
+  mechanical side — writing ours breaks nothing — and stays an owner call only
+  on whether the cross-reference is wanted.
+- **`lastCol` = last non-empty cell in ROW 8** (`A8:AG8`). So **a Source Link
+  header in K8 would change what the workbook believes its own width is**,
+  from 10 to 11. That is not proof the importer refuses it — but it is proof
+  it would not simply be invisible, which is what "a header-matched importer
+  ignores an unknown header" assumed. Columns K…Z are empty today and K9 is
+  unlocked. **Keep column K opt-in, as already decided, and put it in the same
+  five-minute test.**
+- **No "Item Condition" column.** The Xactware article's wording was loose;
+  there is no newer template hiding one. Closed.
+- **Number formats:** D (Model#) is text `@`, so leading zeros survive — write
+  model numbers as strings. G (Item Age Years) is `0.00` with a decimal
+  validation, so fractional years are permitted even though we send whole ones
+  (H, Months, stays blank per the owner). F is whole-number validated; I is
+  `0.00`.
+- **`FRAUD` (`PrefilledInformation!$A$2:$B$73`) has an entirely EMPTY column
+  B** in this copy, so `D4`'s state-fraud-language lookup resolves to nothing
+  whatever we put in J3. Not ours to fill.
+- Sheet 2 `PrefilledInformation` is the source for both dropdowns and the fraud
+  lookup. Leave it untouched, as already stated.
+
+---
+
+### Original ask (2026-12-02)
+
+
 **Status:** new, 2026-12-02. Owner's request, with the template file in the
 repo at `docs/carrier-templates/state-farm-xactcontents-import-template-v4.xls`
 (I read it; the mapping below is from the file, not from a description of it).
