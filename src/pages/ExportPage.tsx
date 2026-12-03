@@ -241,6 +241,15 @@ export default function ExportPage() {
       })
       queryClient.setQueryData(['export-job', claimId, started.job_id], started)
       setJobId(started.job_id)
+      /*
+       * The earlier-exports list is fetched once and held (staleTime
+       * Infinity), so without this the job we just displaced is missing from
+       * it until a reload -- and the moment it is needed is exactly this one:
+       * previewing a claim you just exported is what hides the export's
+       * share link behind the preview card. Verified on prod 2026-12-03: the
+       * list was empty right after Preview and correct after F5.
+       */
+      void queryClient.invalidateQueries({ queryKey: ['export-jobs', claimId] })
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 503
