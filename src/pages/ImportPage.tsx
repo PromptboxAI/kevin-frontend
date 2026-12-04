@@ -17,11 +17,12 @@ import {
 import type { ParseResponse, PreviewResponse } from '../lib/import'
 import {
   MAPPABLE,
+  blankRowIndexes,
   confirmSpend,
   guardImport,
   hasFilePrice,
   initialSelection,
-  planImportChunks,
+  planImportPasses,
   toBulkRow,
   truncationWarning,
 } from '../lib/import-rules'
@@ -202,7 +203,9 @@ export default function ImportPage() {
    */
   const doImport = useMutation({
     mutationFn: async () => {
-      const chunks = planImportChunks(rows)
+      /* Some calls are priced and some are not -- a blank row cannot ride in
+         a priced request. planImportPasses carries the flag per call. */
+      const chunks = planImportPasses(rows, price)
       const start = progress?.done ?? 0
       let created = progress?.created ?? 0
       let truncated = false
@@ -210,7 +213,7 @@ export default function ImportPage() {
 
       for (let i = start; i < chunks.length; i += 1) {
         setProgress({ done: i, total: chunks.length, created })
-        const ack = await importItems(claimId, chunks[i], price)
+        const ack = await importItems(claimId, chunks[i].rows, chunks[i].price)
         created += ack.items_created
         ids.push(...ack.item_ids)
         if (ack.truncated) {
@@ -239,7 +242,9 @@ export default function ImportPage() {
     },
   })
 
-  const guard = guardImport(rows, price)
+  const guard = guardImport(rows)
+  /* Not a blocker -- stated, then imported as blank lines. See planImportPasses. */
+  const blanks = price ? blankRowIndexes(rows).length : 0
   const filePriced = preview ? (preview.file_priced ?? localFilePriced) : localFilePriced
   const truncation = preview
     ? truncationWarning(preview.would_truncate, preview.would_drop, preview.total_rows)
@@ -732,12 +737,15 @@ export default function ImportPage() {
               </span>
             </label>
 
-            {!guard.ok && guard.reason === 'blank_rows_priced' ? (
+            {blanks > 0 ? (
               <div className="k-skipline">
-                <Icon d={I.warn} size={13} />
+                <Icon d={I.info} size={13} />
                 <span>
-                  {fmtInt(guard.rows.length)} selected rows have nothing to search on. Untick
-                  “Price these now” to import them as blank lines, or deselect them.
+                  {blanks === 1
+                    ? '1 row has nothing to search on, so it comes in as a blank line for you to fill in.'
+                    : `${fmtInt(blanks)} rows have nothing to search on, so they come in as blank lines for you to fill in.`}{' '}
+                  {blanks === 1 ? 'It costs' : 'They cost'} nothing — your allowance is charged
+                  when Kevin prices an item.
                 </span>
               </div>
             ) : null}

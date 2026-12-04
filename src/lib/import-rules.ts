@@ -178,27 +178,31 @@ export function isBlankRow(row: BulkRow): boolean {
   )
 }
 
-export type ImportGuard =
-  | { ok: true }
-  | { ok: false; reason: 'blank_rows_priced'; rows: number[] }
-  | { ok: false; reason: 'nothing_selected' }
+export type ImportGuard = { ok: true } | { ok: false; reason: 'nothing_selected' }
 
 /**
- * Refuse the one combination the server refuses, before it round-trips.
+ * The only thing that can stop an import: nothing picked.
  *
- * A blank description is a PLACEHOLDER -- the adjuster adding a line to fill in
- * later -- and is legal with price:false. With price:true the server 422s,
- * because accepting it would mean a 202 that quietly parked the row instead of
- * doing what was asked.
+ * It USED TO ALSO BLOCK on a blank row with price:true, because that exact
+ * combination 422s at the server. Removed 2026-12-04, owner: "there is nothing
+ * to untick. we just ignore them and move on." The block was a dead end --
+ * on a 697-row file it named neither which rows were blank nor any way to act
+ * on them, and the escape it offered (untick the pricing box) would have
+ * imported every priceable row unpriced to get two placeholders in. The server
+ * still refuses the combination, so the client stopped SENDING it instead:
+ * see planImportPasses.
  */
-export function guardImport(rows: BulkRow[], price: boolean): ImportGuard {
-  if (rows.length === 0) return { ok: false, reason: 'nothing_selected' }
-  if (!price) return { ok: true }
-  // A row with its own price needs no search, so it is not blank to the pricer.
-  const blanks = rows
-    .map((r, i) => (isBlankRow(r) && !hasFilePrice(r) ? i : -1))
-    .filter((i) => i >= 0)
-  return blanks.length ? { ok: false, reason: 'blank_rows_priced', rows: blanks } : { ok: true }
+export function guardImport(rows: BulkRow[]): ImportGuard {
+  return rows.length === 0 ? { ok: false, reason: 'nothing_selected' } : { ok: true }
+}
+
+/**
+ * Rows with nothing to search on, by position in `rows`.
+ *
+ * A row with its own price needs no search, so it is not blank to the pricer.
+ */
+export function blankRowIndexes(rows: BulkRow[]): number[] {
+  return rows.map((r, i) => (isBlankRow(r) && !hasFilePrice(r) ? i : -1)).filter((i) => i >= 0)
 }
 
 /** Split into calls the API will accept. */
@@ -206,6 +210,45 @@ export function planImportChunks<T>(rows: T[], size = IMPORT_CHUNK): T[][] {
   const out: T[][] = []
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size))
   return out
+}
+
+export type ImportPass = { rows: BulkRow[]; price: boolean }
+
+/**
+ * The calls an import becomes: chunked, and SPLIT BY WHETHER A ROW CAN BE
+ * SEARCHED.
+ *
+ * `price` is a property of the REQUEST, not of a row, and the server 422s a
+ * blank row inside a priced request. So the rows that can be searched go in
+ * priced calls and the blank ones follow in an unpriced call. Both land: a
+ * blank line is a legal, editable placeholder (rule 12), it is free (the
+ * allowance is charged the first time Kevin PRICES an item, rule 9c as
+ * amended 2026-12-03), and dropping it would delete a row the adjuster
+ * deliberately kept.
+ *
+ * PRICED PASSES GO FIRST. A truncated chunk stops the run, and if that
+ * happens the allowance should have gone to real property rather than to
+ * placeholders.
+ *
+ * Order WITHIN each pass is the adjuster's order, because line numbering comes
+ * off the order rows are created in.
+ */
+export function planImportPasses(
+  rows: BulkRow[],
+  price: boolean,
+  size = IMPORT_CHUNK,
+): ImportPass[] {
+  if (!price) return planImportChunks(rows, size).map((chunk) => ({ rows: chunk, price: false }))
+  const blanks = new Set(blankRowIndexes(rows))
+  if (blanks.size === 0) {
+    return planImportChunks(rows, size).map((chunk) => ({ rows: chunk, price: true }))
+  }
+  const searchable = rows.filter((_, i) => !blanks.has(i))
+  const placeholders = rows.filter((_, i) => blanks.has(i))
+  return [
+    ...planImportChunks(searchable, size).map((chunk) => ({ rows: chunk, price: true })),
+    ...planImportChunks(placeholders, size).map((chunk) => ({ rows: chunk, price: false })),
+  ]
 }
 
 export type ImportProgress = {

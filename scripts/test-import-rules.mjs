@@ -7,9 +7,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  blankRowIndexes,
   confirmSpend,
   guardImport,
   initialSelection,
+  planImportPasses,
   parseSourceUrl,
   parseUnitCost,
   toBulkRow,
@@ -54,15 +56,64 @@ test('a priced row carries rcv, and its link only alongside a price', () => {
   assert.equal('manual_source_url' in linkOnly, false)
 })
 
-test('a blank row WITH a price passes the priced-import guard', () => {
-  const blankPriced = { description: '', rcv: 40 }
-  const blank = { description: '' }
-  assert.deepEqual(guardImport([blankPriced], true), { ok: true })
-  assert.deepEqual(guardImport([blankPriced, blank], true), {
-    ok: false,
-    reason: 'blank_rows_priced',
-    rows: [1],
-  })
+test('only an empty selection stops an import', () => {
+  // A blank row no longer blocks: it rides in an UNPRICED call instead.
+  assert.deepEqual(guardImport([]), { ok: false, reason: 'nothing_selected' })
+  assert.deepEqual(guardImport([{ description: '' }]), { ok: true })
+})
+
+test('a row is blank to the pricer only with no identity AND no price of its own', () => {
+  assert.deepEqual(
+    blankRowIndexes([
+      { description: 'Sofa' },
+      { description: '', rcv: 40 },
+      { description: '' },
+      { description: '', make_mfr: 'Sony' },
+      { description: '  ', model_number: '' },
+    ]),
+    [2, 4],
+  )
+})
+
+test('blank rows ride in an unpriced call rather than blocking the import', () => {
+  const rows = [
+    { description: 'Sofa' },
+    { description: '' },
+    { description: 'Lamp' },
+    { description: '', rcv: 40 },
+  ]
+  // Priced pass FIRST, so a truncation spends the allowance on real property.
+  assert.deepEqual(planImportPasses(rows, true), [
+    { rows: [rows[0], rows[2], rows[3]], price: true },
+    { rows: [rows[1]], price: false },
+  ])
+  // Nothing blank: one pass, and no pointless empty second call.
+  assert.deepEqual(planImportPasses([rows[0]], true), [{ rows: [rows[0]], price: true }])
+  // Unpriced imports never split -- the server takes a blank row happily.
+  assert.deepEqual(planImportPasses(rows, false), [{ rows, price: false }])
+  assert.deepEqual(planImportPasses([], true), [])
+})
+
+test('each pass is chunked to the API cap, priced ones before the placeholders', () => {
+  const rows = Array.from({ length: 1201 }, (_, i) => ({
+    description: i % 300 === 0 ? '' : `Item ${i}`,
+  }))
+  const passes = planImportPasses(rows, true, 500)
+  assert.deepEqual(
+    passes.map((p) => [p.rows.length, p.price]),
+    [
+      [500, true],
+      [500, true],
+      [196, true],
+      [5, false],
+    ],
+  )
+  // Every row lands exactly once, and in the adjuster's order within a pass.
+  assert.equal(passes.reduce((n, p) => n + p.rows.length, 0), rows.length)
+  assert.deepEqual(
+    passes.flatMap((p) => p.rows.map((r) => r.description)).sort(),
+    rows.map((r) => r.description).sort(),
+  )
 })
 
 test('headings and lines already on the claim start unticked', () => {
