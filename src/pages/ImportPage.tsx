@@ -8,6 +8,7 @@ import { I, Icon } from '../components/Icon'
 import { ApiError } from '../lib/api'
 import { fmtInt, fmtUSD } from '../lib/format'
 import {
+  IMAGE_PARSE_MAX,
   PARSE_ACCEPT,
   importItems,
   parseInventory,
@@ -157,7 +158,7 @@ export default function ImportPage() {
     )
 
   const doParse = useMutation({
-    mutationFn: (file: File) => parseInventory(claimId, file),
+    mutationFn: (files: File[]) => parseInventory(claimId, files),
     onSuccess: (result) => {
       setParsed(result)
       // Partial by design -- the step still shows so the guess is visible and
@@ -167,6 +168,8 @@ export default function ImportPage() {
       setNotice(null)
       setStep(1)
     },
+    /* The local guards in parseInventory throw a plain Error with a usable
+       sentence; `fail` prints a bare one unchanged, so they survive. */
     onError: fail('Could not read that file'),
   })
 
@@ -314,8 +317,8 @@ export default function ImportPage() {
               onDrop={(e) => {
                 e.preventDefault()
                 setOver(false)
-                const f = e.dataTransfer.files?.[0]
-                if (f && !doParse.isPending) doParse.mutate(f)
+                const fs = [...(e.dataTransfer.files ?? [])]
+                if (fs.length > 0 && !doParse.isPending) doParse.mutate(fs)
               }}
             >
               <div className="k-dropzone-inner">
@@ -332,17 +335,21 @@ export default function ImportPage() {
                   Drop the inventory file.
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--k-fg-3)', marginTop: 6 }}>
-                  PDF, CSV, XLSX or XLS. Kevin reads it and shows you every row before anything is
-                  created.
+                  PDF, CSV, XLSX or XLS — or photograph the pages and drop those in, up to{' '}
+                  {IMAGE_PARSE_MAX} at a time. Kevin reads it and shows you every row before
+                  anything is created.
                 </div>
                 <input
                   ref={fileRef}
                   type="file"
                   accept={PARSE_ACCEPT}
+                  /* Multiple, for the photo case only: the pages of ONE list,
+                     read together. parseInventory refuses a mixed pick. */
+                  multiple
                   style={{ display: 'none' }}
                   onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) doParse.mutate(f)
+                    const fs = [...(e.target.files ?? [])]
+                    if (fs.length > 0) doParse.mutate(fs)
                     e.target.value = ''
                   }}
                 />

@@ -80,11 +80,47 @@ export type ImportAck = {
 }
 
 /** Multipart: request() sets a JSON content type. */
-export async function parseInventory(claimId: string, file: File): Promise<ParseResponse> {
+/**
+ * Parse one document: a PDF/CSV/XLSX/XLS, or the PHOTOGRAPHED PAGES of one.
+ *
+ * Two different fields on the same route, and the difference matters. A
+ * document goes as `file`. Images go as `files`, plural, IN PAGE ORDER, and
+ * the backend reads them together as ONE row set -- so a table continuing
+ * across a page break keeps its rows under the right room. Sending them one
+ * at a time would produce N unrelated imports and lose exactly that.
+ *
+ * Mixing the two is refused here rather than at the server, because the
+ * sentence can be specific: the server sees an invalid combination, we know
+ * which files the adjuster picked.
+ */
+export async function parseInventory(
+  claimId: string,
+  input: File | File[],
+): Promise<ParseResponse> {
+  const picked = Array.isArray(input) ? input : [input]
+  if (picked.length === 0) throw new Error('No file was chosen.')
+
+  const images = picked.filter(isParseImage)
+  const asImages = images.length === picked.length
+  if (images.length > 0 && !asImages) {
+    throw new Error(
+      'Choose either photos of the pages, or one document file — not both at once.',
+    )
+  }
+  if (asImages && picked.length > IMAGE_PARSE_MAX) {
+    throw new Error(
+      `At most ${IMAGE_PARSE_MAX} pages at a time. Photograph the list in ${IMAGE_PARSE_MAX}-page batches and import each one.`,
+    )
+  }
+  if (!asImages && picked.length > 1) {
+    throw new Error('One document file at a time. Photos of pages can be chosen together.')
+  }
+
   const { data } = await (await import('./supabase')).getSupabase().auth.getSession()
   const token = data.session?.access_token
   const form = new FormData()
-  form.append('file', file)
+  if (asImages) for (const f of picked) form.append('files', f)
+  else form.append('file', picked[0])
 
   const response = await fetch(
     `${API_BASE_URL}/v1/claims/${encodeURIComponent(claimId)}/items/parse`,
@@ -120,5 +156,30 @@ export function importItems(claimId: string, items: BulkRow[], price: boolean) {
   })
 }
 
+/**
+ * PHOTOS ARE IN, as of the backend deploy on 2026-12-03.
+ *
+ * They were deliberately left OUT while `…/items/parse` answered an image with
+ * a bare 500 -- a picker that accepts a file the server cannot read is worse
+ * than one that does not offer it. Verified on prod before opening: the route
+ * now answers a non-inventory image `422 "These photos do not look like a
+ * written inventory."`, a sentence rather than a crash.
+ *
+ * `.heic` is listed first among the images on purpose: it is what an iPhone
+ * produces, so it is what an adjuster photographing an estimate in the field
+ * will actually have.
+ */
 export const PARSE_ACCEPT =
-  '.pdf,.csv,.xlsx,.xls,application/pdf,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  '.pdf,.csv,.xlsx,.xls,.heic,.jpg,.jpeg,.png,.webp,' +
+  'application/pdf,text/csv,application/vnd.ms-excel,' +
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,' +
+  'image/heic,image/jpeg,image/png,image/webp'
+
+/** The backend reads up to ten pages of ONE document together. */
+export const IMAGE_PARSE_MAX = 10
+
+const IMAGE_EXT = /\.(heic|heif|jpe?g|png|webp)$/i
+
+export function isParseImage(file: File): boolean {
+  return (file.type || '').startsWith('image/') || IMAGE_EXT.test(file.name)
+}
