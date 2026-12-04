@@ -26,6 +26,79 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 40. Allowance is charged the first time KEVIN prices an item, not on creation
+
+**DECIDED 2026-12-03, owner: "do the first price one, free imports."**
+
+### What is wrong today
+
+Measured on prod, two 500-row previews on the owner's own account:
+
+| preview | `estimated_searches` | allowance |
+|---|---|---|
+| 500 rows carrying their own `rcv` | **0** | `would_drop: 102` |
+| 500 rows unpriced | **1000** | `would_drop: 102` |
+
+Identical. A file-priced row costs no Vision call and no vendor search — the
+response says so itself — and is charged at the same rate as one that costs
+two searches.
+
+That contradicts the justification the counter is built on. Rule 9c: the
+counter records items produced *"since the API spend is already incurred."*
+On a hand-priced import none is.
+
+### The rule
+
+**An item consumes allowance the first time Kevin prices it.**
+
+- Created already priced (`rcv` on `/items/bulk`, a receipt line, an adjuster
+  typing into the worksheet) → **no allowance**. Kevin did not produce the
+  number; it transcribed one.
+- Created for Kevin to price (a photo, an unpriced import row) → **allowance
+  at creation**, as now.
+- A line that was free, then sent through **Edit & re-price** → **allowance at
+  that moment.** This half is not optional. Without it the gap simply moves:
+  import 10,000 priced rows free, re-price them all, and the searches are free
+  too.
+- Charged **once per item, ever.** A second re-price of an item already
+  charged is free — it is the same line, and an adjuster sharpening a
+  description to get a better comp must not be billed per attempt. A `bool`
+  on the item is enough; it never resets, including when the line is deleted
+  (rule 9c: the counter is append-only and deleting does not refund).
+
+One sentence it has to survive: *"You are charged for items Kevin prices."*
+
+### What this changes in the payloads
+
+- `/items/bulk/preview` — `would_truncate` / `would_drop` / `quota_allowance`
+  must count only the rows that would be charged, i.e. exclude `file_priced`.
+  On the owner's 697-row Hansen list, 683 are file-priced, so the honest
+  answer is almost certainly no truncation at all.
+- `/items/bulk` — same, on the real run.
+- The re-price endpoint needs to consume, and to 402 when the pool is empty,
+  the same way `consume()` already does.
+
+### Frontend: nothing to change, deliberately
+
+Our surfaces render your numbers rather than computing them (rule 20), so the
+moment the counter changes the import preview is correct with no deploy from
+us. **No copy of ours currently claims a file-priced row costs allowance**, so
+nothing is wrong on screen today either — it is only stingier than it needs to
+be. The one thing we will want once it lands is a line on the import preview
+saying the priced rows are free; tell us when it is live and we will add it.
+
+### Worth saying back to the owner if you disagree
+
+He weighed this against leaving it as-is and against a reduced rate, and
+picked this deliberately: the allowance covers marginal cost, a transcribed
+price has none, and importing your own history free is the migration story.
+If the counter cannot express "charge once, at first pricing" without a
+schema change you are not happy with, say so rather than approximating it —
+an allowance that is wrong in the customer's favour sometimes and against it
+other times is worse than the flat rule we have now.
+
+---
+
 ## 39. A headerless CSV silently loses its first item
 
 **Status:** measured on prod 2026-12-03, `POST /v1/claims/{id}/items/parse`.
