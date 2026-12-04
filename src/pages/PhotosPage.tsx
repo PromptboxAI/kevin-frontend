@@ -635,9 +635,22 @@ export default function PhotosPage() {
             </div>
           </div>
 
-          {selectable.length > 0 && joined ? (
+          {/*
+            * `|| promoteNote`, and the reason is the success path itself.
+            *
+            * The bar used to render on `selectable.length > 0` alone, so
+            * promoting EVERY selected photo emptied the set, unmounted the
+            * bar, and took the "Created 51 lines" summary with it -- the
+            * outcome vanished at exactly the moment there was most to
+            * report, the orphan-row count included, which is the one thing
+            * an adjuster must not miss. Found on the first live run.
+            */}
+          {(selectable.length > 0 || promoteNote) && joined ? (
             <div className={`k-photo-selbar ${picked.size > 0 ? 'k-photo-selbar--on' : ''}`}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              {selectable.length === 0 ? null : (
+                <label
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                >
                 <input
                   type="checkbox"
                   checked={allPicked}
@@ -660,7 +673,8 @@ export default function PhotosPage() {
                     {selectable.length === visible.length ? '' : ' here'}
                   </span>
                 )}
-              </label>
+                </label>
+              )}
               <span className="k-photo-selbar-sp" />
               {picked.size > 0 ? (
                 <>
