@@ -238,7 +238,14 @@ export default function ImportPage() {
 
   const guard = guardImport(rows, price)
   const filePriced = preview ? (preview.file_priced ?? localFilePriced) : localFilePriced
-  const truncation = preview ? truncationWarning(preview.would_truncate, preview.would_drop) : null
+  const truncation = preview
+    ? truncationWarning(preview.would_truncate, preview.would_drop, preview.total_rows)
+    : null
+  /* What the server will actually create. The button said total_rows while
+     the panel above it said 290 of those would not fit. */
+  const willImport = preview
+    ? Math.max(0, preview.total_rows - (preview.would_truncate ? preview.would_drop : 0))
+    : 0
 
   return (
     <div className="k-intake">
@@ -375,22 +382,36 @@ export default function ImportPage() {
               * adjuster concluding Kevin cannot take their prices, which it
               * now can.
               */}
-            <p style={{ fontSize: 13, color: 'var(--k-fg-3)', marginTop: 14, lineHeight: 1.6 }}>
-              No particular layout is needed — Kevin reads whatever columns your file already
-              has and you map them in the next step, so an export from anywhere works. Starting
-              from scratch?{' '}
-              <a href="/templates/contents-inventory-template.xlsx" download>
-                Download the blank template
-              </a>{' '}
-              (
-              <a href="/templates/contents-inventory-template.csv" download>
-                CSV
-              </a>
-              ) or read{' '}
-              <Link to="/contents-inventory-template">how to fill it in</Link>. It has no price
-              column by design: that file is the one to hand an insured. A priced list of your own
-              imports as it is.
-            </p>
+            <div className="k-wi-tmpl">
+              <div className="k-wi-tmpl-icon">
+                <Icon d={I.download} size={17} />
+              </div>
+              <div className="k-wi-tmpl-body">
+                <div className="k-wi-tmpl-t">Starting from scratch?</div>
+                <p className="k-wi-tmpl-b">
+                  Download a blank template to fill in. You don’t need it to import — Kevin
+                  reads whatever columns your file already has, and you map them in the next
+                  step. The template carries no price column on purpose: it is the one to hand
+                  an insured. <Link to="/contents-inventory-template">How to fill it in →</Link>
+                </p>
+              </div>
+              <div className="k-wi-tmpl-acts">
+                <a
+                  className="k-btn k-btn--sm"
+                  href="/templates/contents-inventory-template.xlsx"
+                  download
+                >
+                  <Icon d={I.download} size={12} /> Excel
+                </a>
+                <a
+                  className="k-btn k-btn--sm k-btn--ghost"
+                  href="/templates/contents-inventory-template.csv"
+                  download
+                >
+                  <Icon d={I.download} size={12} /> CSV
+                </a>
+              </div>
+            </div>
           </section>
         ) : null}
 
@@ -647,6 +668,13 @@ export default function ImportPage() {
                   <span className="k-reject-t">This file is bigger than your allowance</span>
                 </div>
                 <div className="k-reject-ft">{truncation}</div>
+                {/* Rule 9c wants the way out beside the warning, not just the
+                    word "credits" in a sentence. */}
+                <div style={{ marginTop: 10 }}>
+                  <Link className="k-btn k-btn--sm" to="/settings/billing">
+                    Add credits
+                  </Link>
+                </div>
               </div>
             ) : null}
 
@@ -722,11 +750,15 @@ export default function ImportPage() {
               >
                 {/* SEARCHES, not rows: each priced item is a comp search plus a
                     merchant-link resolution. */}
-                {filePriced > 0
-                  ? `Import ${fmtInt(preview.total_rows)} →`
-                  : price
-                    ? `Import & price ${fmtInt(preview.priceable)} →`
-                    : `Import ${fmtInt(preview.total_rows)} unpriced →`}
+                {/* When the allowance cuts the file short the button names
+                    what will land, not what was offered. */}
+                {preview.would_truncate
+                  ? `Import ${fmtInt(willImport)} of ${fmtInt(preview.total_rows)} →`
+                  : filePriced > 0
+                    ? `Import ${fmtInt(preview.total_rows)} →`
+                    : price
+                      ? `Import & price ${fmtInt(preview.priceable)} →`
+                      : `Import ${fmtInt(preview.total_rows)} unpriced →`}
               </button>
             </div>
             <span className="k-ifield-hint">

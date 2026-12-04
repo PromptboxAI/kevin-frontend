@@ -4468,6 +4468,27 @@
     .k-wi-step--done { color: var(--k-fg-3); }
     .k-wi-step--done .k-wi-step-n { background: var(--k-ok); color: #fff; }
     .k-wi-filebar { display: flex; align-items: center; gap: 9px; padding: 10px 14px; background: var(--k-bg-2); border: 1px solid var(--k-line); border-radius: 9px; }
+    /* The blank template, as something you can SEE and click. It was a
+       sentence under the dropzone with the download as an inline link, which
+       is not an affordance -- owner, 2026-12-03: "this is just a jumbled
+       paragraph with an invisible template link in it". One row: mark, a
+       heading that says who it is for, the caveat, and the two files as
+       buttons where the eye already looks for them. */
+    .k-wi-tmpl {
+      display: flex; align-items: flex-start; flex-wrap: wrap; gap: 14px;
+      margin-top: 14px; padding: 14px 16px;
+      border: 1px solid var(--k-line); border-radius: 10px; background: var(--k-bg-2);
+    }
+    .k-wi-tmpl-icon {
+      width: 34px; height: 34px; border-radius: 99px; flex: 0 0 auto;
+      background: var(--k-bg); border: 1px solid var(--k-line);
+      display: grid; place-items: center; color: var(--k-accent);
+    }
+    .k-wi-tmpl-body { flex: 1 1 320px; min-width: 0; }
+    .k-wi-tmpl-t { font-size: 13.5px; font-weight: 600; color: var(--k-fg); }
+    .k-wi-tmpl-b { margin: 3px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--k-fg-3); }
+    .k-wi-tmpl-acts { display: flex; gap: 8px; flex: 0 0 auto; align-items: center; }
+
     /* Map the columns. The field-first flex row this replaces put nine
        selects on one line, which ran off the card, above sample rows printed
        as one dot-joined string -- so no value ever sat under the control that

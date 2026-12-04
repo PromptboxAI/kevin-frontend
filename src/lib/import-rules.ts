@@ -258,9 +258,21 @@ export function confirmSpend(
  * nothing, and refusing to dry-run a file because the real run would not fit
  * withholds the one diagnostic that explains the problem.
  */
-export function truncationWarning(wouldTruncate: boolean, wouldDrop: number): string | null {
+export function truncationWarning(
+  wouldTruncate: boolean,
+  wouldDrop: number,
+  totalRows: number,
+): string | null {
   if (!wouldTruncate) return null
-  return `Your remaining allowance stops ${wouldDrop.toLocaleString()} ${
-    wouldDrop === 1 ? 'row' : 'rows'
-  } short. Those rows stay in your file — top up and re-import to add them.`
+  /*
+   * LEAD WITH THE NUMBER THAT LANDS. "Stops 290 rows short" tells you what
+   * you lose and leaves you to work out what you get, next to a button that
+   * used to offer all 697 -- and the number on the button is the last one
+   * read before clicking. Rule 9c permits truncation ONLY because it is
+   * never silent, which means the count has to agree everywhere it appears.
+   */
+  const willImport = Math.max(0, totalRows - wouldDrop)
+  return `Your allowance covers ${willImport.toLocaleString()} of these ${totalRows.toLocaleString()} rows. The other ${wouldDrop.toLocaleString()} ${
+    wouldDrop === 1 ? 'stays' : 'stay'
+  } in your file — add credits and re-import to bring ${wouldDrop === 1 ? 'it' : 'them'} in. Deleting a line does not give the allowance back, so the count is of rows produced.`
 }
