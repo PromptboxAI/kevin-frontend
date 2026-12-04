@@ -516,9 +516,17 @@ export default function ProcessingPage() {
             <section className="k-proc-now">
               <div className="k-proc-sec-hd">
                 <span>Now scanning</span>
-                {scanning.length > 0 ? (
+                {/*
+                  * `inFlight`, NOT `scanning.length`. The rail counted the
+                  * processing rows in the feed PAGE while the hero counted
+                  * them from `counts`, so one screen showed "130 still
+                  * pricing" and "132 in flight" for the same thing. The list
+                  * below is capped at 8 regardless, so this number was always
+                  * describing the total -- it just wasn't the same total.
+                  */}
+                {inFlight > 0 ? (
                   <span className="k-mono" style={{ fontSize: 11, color: 'var(--k-fg-4)' }}>
-                    {fmtInt(scanning.length)} in flight
+                    {fmtInt(inFlight)} in flight
                   </span>
                 ) : null}
               </div>
@@ -532,7 +540,16 @@ export default function ProcessingPage() {
                       color: 'var(--k-fg-4)',
                     }}
                   >
-                    {done ? 'Nothing left to scan.' : 'Nothing in flight right now.'}
+                    {/* The header reads from `counts` and the list from the
+                        feed page, so the list can be empty while the count is
+                        not. That is a page that hasn't caught up, not an idle
+                        engine, and saying "nothing in flight" under "132 in
+                        flight" reads as a bug. */}
+                    {done
+                      ? 'Nothing left to scan.'
+                      : inFlight > 0
+                        ? 'Fetching the current batch\u2026'
+                        : 'Nothing in flight right now.'}
                   </div>
                 ) : (
                   /* Capped: on a 158-line run every row would be in flight at

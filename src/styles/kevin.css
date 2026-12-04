@@ -1488,8 +1488,20 @@
     .k-stage-conn { height: 1px; background: var(--k-line); margin: 0 8px; }
     .k-stage-conn--done { background: var(--k-accent); }
     .k-proc-cta { display: flex; align-items: center; gap: 10px; }
+    /* BOTH columns need minmax(0, ...). A bare `1.4fr` carries an implicit
+       `auto` minimum, so the feed column could not shrink below the
+       min-content width of its widest row -- and feed rows are nowrap product
+       titles like "Valentine's Day Party Accessories Set with Heart
+       Headbands, Sunglasses, and Pendant Necklaces (Red), Sealed in Package".
+       One long title pushed the left column out and crushed the right rail to
+       a strip: its header ran "Now scanning" into "132 in flight", and every
+       in-flight row lost its description between the thumbnail and the word
+       "pricing". The 260px floor keeps the rail legible whatever lands in the
+       feed. */
     .k-proc-grid {
-      display: grid; grid-template-columns: 1.4fr minmax(0, 1fr); gap: 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
+      gap: 20px;
       margin-top: 28px;
     }
     .k-proc-feed, .k-proc-now, .k-proc-stats {
@@ -1498,8 +1510,12 @@
     .k-proc-sec-hd {
       padding: 12px 14px; border-bottom: 1px solid var(--k-line);
       display: flex; justify-content: space-between; align-items: baseline;
-      font-size: 13px; font-weight: 600;
+      gap: 10px; font-size: 13px; font-weight: 600;
     }
+    /* The gap is the whole fix: space-between alone let the two labels touch
+       and then overlap once the column went tight. No nowrap here -- the Live
+       feed header’s own second label is a full caption, and pinning it to one
+       line would push it out of the card instead. */
     .k-proc-feed-list { padding: 4px; max-height: 540px; overflow-y: auto; }
     .k-feed-row {
       display: flex; align-items: center; gap: 12px;
