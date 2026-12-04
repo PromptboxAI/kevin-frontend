@@ -12,7 +12,8 @@
     "test:receipts": "node --experimental-strip-types --no-warnings --test scripts/test-receipt-rules.mjs",
     "test:import": "node --experimental-strip-types --no-warnings --test scripts/test-import-rules.mjs",
     "test:photos": "node --experimental-strip-types --no-warnings --test scripts/test-photo-promote.mjs",
-    "test:paged": "node --experimental-strip-types --no-warnings --test scripts/test-paged.mjs"
+    "test:paged": "node --experimental-strip-types --no-warnings --test scripts/test-paged.mjs",
+    "test:review": "node --experimental-strip-types --no-warnings --test scripts/test-review-filters.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",

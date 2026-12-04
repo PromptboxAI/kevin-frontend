@@ -755,6 +755,25 @@ export default function ExportPage() {
                 </Alert>
               ) : null}
 
+              {check.noSource.length > 0 ? (
+                <Alert
+                  tone="info"
+                  title={`${fmtInt(check.noSource.length)} priced with no source`}
+                  action={
+                    <Link
+                      className="k-btn k-btn--sm k-btn--ghost"
+                      to={reviewHref(claimId, 'no_source')}
+                    >
+                      Review →
+                    </Link>
+                  }
+                >
+                  The price is on the line but nothing records where it came from — add a link in
+                  the Source column, or re-price the line to get one. Lines from a receipt are not
+                  counted here: the receipt is the source.
+                </Alert>
+              ) : null}
+
               {check.attention === 0 ? (
                 <Alert tone="success" title="Every line is priced and classed">
                   Nothing needs your attention before this goes out.
@@ -1187,19 +1206,19 @@ function validate(items: ClaimItem[]) {
   const unpriced = items.filter((r) => matchesReview(r, 'unpriced'))
   const noModel = items.filter((r) => matchesReview(r, 'no_model'))
   const noClass = items.filter((r) => matchesReview(r, 'no_class'))
+  /* Priced, and nothing says where the number came from. Receipt lines are
+     excluded by the predicate -- the receipt is the source. */
+  const noSource = items.filter((r) => matchesReview(r, 'no_source'))
   const pricedRows = items.filter((r) => r.rcv != null)
-  const sourced = pricedRows.filter(
-    (r) => (r.alternative_sources ?? []).length > 0 || !!r.manual_source_url,
-  ).length
   return {
     unpriced,
     noModel,
     noClass,
+    noSource,
     priced: pricedRows.length,
-    sourced,
     classes: new Set(items.map((r) => r.category).filter(Boolean)).size,
     // Distinct ITEMS: an unpriced row with no model number is one item, not two.
-    attention: new Set([...unpriced, ...noModel, ...noClass].map((r) => r.id)).size,
+    attention: new Set([...unpriced, ...noModel, ...noClass, ...noSource].map((r) => r.id)).size,
   }
 }
 
