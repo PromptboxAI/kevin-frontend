@@ -352,6 +352,45 @@ export default function ImportPage() {
               </div>
               <div className="k-dropzone-ghosts" />
             </div>
+
+            {/*
+              * THE TEMPLATE, WHERE SOMEONE ABOUT TO IMPORT WILL SEE IT.
+              *
+              * It already existed at /contents-inventory-template and was
+              * linked from the marketing footer alone -- no use at all to an
+              * adjuster standing on this screen with a file in hand. Owner,
+              * 2026-12-03: *"Do we have a section on our site with the import
+              * template that a person should use to upload. otherwise we're
+              * going to run into issues like this"*.
+              *
+              * The lede has to say NO TEMPLATE IS NEEDED first, because that
+              * is true and the opposite reading is expensive: a 697-row
+              * export that imports perfectly would get retyped into our
+              * layout by someone who thought it was required.
+              *
+              * The blank file deliberately carries no price column
+              * (PRICE_FIELDS, import-rules.ts) -- it is the one you hand an
+              * insured, and what an insured writes beside an item is what
+              * they paid, not a replacement cost. Saying so here stops the
+              * adjuster concluding Kevin cannot take their prices, which it
+              * now can.
+              */}
+            <p style={{ fontSize: 13, color: 'var(--k-fg-3)', marginTop: 14, lineHeight: 1.6 }}>
+              No particular layout is needed — Kevin reads whatever columns your file already
+              has and you map them in the next step, so an export from anywhere works. Starting
+              from scratch?{' '}
+              <a href="/templates/contents-inventory-template.xlsx" download>
+                Download the blank template
+              </a>{' '}
+              (
+              <a href="/templates/contents-inventory-template.csv" download>
+                CSV
+              </a>
+              ) or read{' '}
+              <Link to="/contents-inventory-template">how to fill it in</Link>. It has no price
+              column by design: that file is the one to hand an insured. A priced list of your own
+              imports as it is.
+            </p>
           </section>
         ) : null}
 
