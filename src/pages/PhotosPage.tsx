@@ -16,7 +16,7 @@ import { createBlankRow } from '../lib/mutations'
 import { deleteStagingPhoto, getStaging, reclassifyGroup } from '../lib/staging'
 import { deleteConflictCopy } from '../lib/staging-copy'
 import { fmtConfidence, fmtUSD } from '../lib/format'
-import { getClaimPhotos } from '../lib/photos'
+import { fetchAllClaimPhotos } from '../lib/photos'
 import { numberRows } from '../lib/rows'
 import {
   bucketOf,
@@ -94,9 +94,23 @@ export default function PhotosPage() {
     retry: retryUnlessMissing,
   })
 
+    /*
+     * PAGED. `getClaimPhotos` stops at the contract's 500 and the gallery used
+     * the answer as the whole claim -- so on a 1,659-photo claim the tab
+     * showed the first 500 and the WHERE IT SITS facets counted only those:
+     * "Backs a line item 449" and "In staging 51" beside a tab badge reading
+     * 1,659 and a worksheet of 1,408 lines. The two facets summed to exactly
+     * 500, which is the tell. An adjuster reading 51 photos in staging and
+     * deciding what to do about them was reading a number that meant "51 of
+     * the first 500".
+     *
+     * This is the same cap, in the same shape, that `fetchAllClaimPhotos` was
+     * written for after the processing screen hit it. It was never brought
+     * here.
+     */
   const { data, isLoading, error } = useQuery({
     queryKey: ['claim-photos', claimId],
-    queryFn: () => getClaimPhotos(claimId),
+    queryFn: () => fetchAllClaimPhotos(claimId),
     enabled: !!claimId,
   })
 

@@ -11,7 +11,7 @@ import PairPhoneModal from '../components/PairPhoneModal'
 import { I, Icon } from '../components/Icon'
 import { ApiError, api, retryUnlessMissing } from '../lib/api'
 import { fmtDate, fmtPct, fmtUSD, fmtUSDshort } from '../lib/format'
-import { getClaimPhotos } from '../lib/photos'
+import { fetchAllClaimPhotos } from '../lib/photos'
 import {
   CLASS_COLORS,
   attention,
@@ -63,9 +63,14 @@ export default function OverviewPage() {
     enabled: !!claimId,
   })
 
+  /* Paged, for the same reason as the items above -- and it MUST match
+     PhotosPage, which shares this exact cache key. One of the two paging and
+     the other not would mean the overview's "in staging" count and the
+     Photos tab's own facet disagreed depending on which screen was opened
+     first. */
   const { data: photoPage } = useQuery({
     queryKey: ['claim-photos', claimId],
-    queryFn: () => getClaimPhotos(claimId),
+    queryFn: () => fetchAllClaimPhotos(claimId),
     enabled: !!claimId,
   })
 
