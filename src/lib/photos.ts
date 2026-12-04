@@ -1,4 +1,5 @@
 import { api } from './api'
+import { fetchPages, pageCount } from './paged'
 import type { ClaimPhoto } from './photo-rules'
 
 /**
@@ -54,12 +55,19 @@ export async function fetchAllClaimPhotos(
 ): Promise<ClaimPhotosResponse> {
   const first = await getClaimPhotos(claimId, { ...opts, limit: PHOTO_PAGE })
   const photos = [...first.photos]
-  for (let page = 1; photos.length < first.count && page < PHOTO_MAX_PAGES; page += 1) {
-    const next = await getClaimPhotos(claimId, {
-      ...opts,
-      limit: PHOTO_PAGE,
-      offset: page * PHOTO_PAGE,
-    })
+  if (photos.length >= first.count) return first
+
+  /*
+   * In parallel, for the reason in paged.ts: five sequential pages was most
+   * of the 4.9s the Photos tab took to paint on a live 2,250-photo claim.
+   * Order preserved -- the gallery sorts by line afterwards, but frame
+   * numbering walks this array and must be stable between loads.
+   */
+  const pages = pageCount(first.count, PHOTO_PAGE, PHOTO_MAX_PAGES)
+  const rest = await fetchPages(pages - 1, (i) =>
+    getClaimPhotos(claimId, { ...opts, limit: PHOTO_PAGE, offset: (i + 1) * PHOTO_PAGE }),
+  )
+  for (const next of rest) {
     if (next.photos.length === 0) break
     photos.push(...next.photos)
   }

@@ -11,7 +11,8 @@
     "test:dfy": "node --experimental-strip-types --no-warnings --test scripts/test-dfy-pricing.mjs",
     "test:receipts": "node --experimental-strip-types --no-warnings --test scripts/test-receipt-rules.mjs",
     "test:import": "node --experimental-strip-types --no-warnings --test scripts/test-import-rules.mjs",
-    "test:photos": "node --experimental-strip-types --no-warnings --test scripts/test-photo-promote.mjs"
+    "test:photos": "node --experimental-strip-types --no-warnings --test scripts/test-photo-promote.mjs",
+    "test:paged": "node --experimental-strip-types --no-warnings --test scripts/test-paged.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",

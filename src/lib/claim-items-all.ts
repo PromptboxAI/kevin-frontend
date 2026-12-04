@@ -1,4 +1,5 @@
 import { api } from './api'
+import { fetchPages, pageCount } from './paged'
 import type { ClaimItemListResponse } from './types'
 
 /**
@@ -30,11 +31,19 @@ import type { ClaimItemListResponse } from './types'
 export const CLAIM_ITEMS_PAGE = 100
 
 /**
- * Enough for an estate (rule 9 puts those in the hundreds to thousands) while
- * still bounded, so a claim that somehow reports a count it cannot serve
- * cannot spin forever.
+ * 20,000 lines. RAISED FROM 30 PAGES (3,000 lines) ON 2026-12-04, because a
+ * live total loss was at 1,600 lines and still ingesting -- over half way to
+ * a ceiling that truncates SILENTLY as far as this function is concerned.
+ * Rule 9 puts an estate in the hundreds to thousands, so 3,000 was never the
+ * headroom it looked like.
+ *
+ * The bound is a guard against a server reporting a `count` it cannot serve,
+ * not a product limit; the real protection is the short-page check below,
+ * which stops as soon as the server runs out whatever `count` claimed.
+ * Callers that must not quietly under-report compare `items.length` with
+ * `count` and say so (the export screen prints "Checked the first N of M").
  */
-export const CLAIM_ITEMS_MAX_PAGES = 30
+export const CLAIM_ITEMS_MAX_PAGES = 200
 
 export async function fetchAllClaimItems(claimId: string): Promise<ClaimItemListResponse> {
   const url = (offset: number) =>
@@ -43,12 +52,23 @@ export async function fetchAllClaimItems(claimId: string): Promise<ClaimItemList
 
   const first = await api.get<ClaimItemListResponse>(url(0))
   const items = [...first.items]
+  if (items.length >= first.count) return first
 
-  for (let page = 1; items.length < first.count && page < CLAIM_ITEMS_MAX_PAGES; page += 1) {
-    const next = await api.get<ClaimItemListResponse>(url(page * CLAIM_ITEMS_PAGE))
+  /*
+   * Page 1 told us `count`, so the rest go out together rather than one
+   * after another -- 16 sequential pages was 3.5s of pure waiting on a
+   * 1,600-line claim. Bounded and ORDER-PRESERVING: line numbering comes off
+   * this array, so completion order would renumber the worksheet.
+   */
+  const pages = pageCount(first.count, CLAIM_ITEMS_PAGE, CLAIM_ITEMS_MAX_PAGES)
+  const rest = await fetchPages(pages - 1, (i) =>
+    api.get<ClaimItemListResponse>(url((i + 1) * CLAIM_ITEMS_PAGE)),
+  )
+
+  for (const next of rest) {
     // A short or empty page means the server has no more to give, whatever
-    // `count` claimed. Looping on a count that never arrives is worse than
-    // returning what exists.
+    // `count` claimed -- and everything after it is the same emptiness, so
+    // appending past it would reorder nothing but waste the scan.
     if (next.items.length === 0) break
     items.push(...next.items)
   }
