@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   blankRowIndexes,
+  checkSourceLinks,
   confirmSpend,
   guardImport,
   initialSelection,
@@ -114,6 +115,43 @@ test('each pass is chunked to the API cap, priced ones before the placeholders',
     passes.flatMap((p) => p.rows.map((r) => r.description)).sort(),
     rows.map((r) => r.description).sort(),
   )
+})
+
+test('a Source-link column holding display text is reported, not silently dropped', () => {
+  // The real failure, 2026-12-04: a Google Sheet downloaded as CSV. The Link
+  // column held the word "Link" 663 times -- the addresses stayed in the
+  // spreadsheet, because a CSV cannot carry a hyperlink. 697 rows imported
+  // with no links and nothing said so.
+  const m = { description: 3, rcv: 7, manual_source_url: 15 }
+  const cells = (desc, link) => {
+    const c = new Array(16).fill('')
+    c[3] = desc
+    c[7] = '202.50'
+    c[15] = link
+    return row(c)
+  }
+  const all = checkSourceLinks(
+    [cells('Air purifier', 'Link'), cells('Dehumidifier', 'Link'), cells('Fan', '')],
+    m,
+  )
+  assert.deepEqual(all, { mapped: true, usable: 0, notUrl: 2, sample: 'Link' })
+
+  // A mixed column still imports what it can, and says what it cannot.
+  const mixed = checkSourceLinks(
+    [cells('Air purifier', 'https://a.example/p/1'), cells('Fan', 'see sheet')],
+    m,
+  )
+  assert.deepEqual(mixed, { mapped: true, usable: 1, notUrl: 1, sample: 'see sheet' })
+
+  // Nothing mapped is not a problem to report.
+  assert.deepEqual(checkSourceLinks([cells('Fan', 'Link')], { description: 3 }), {
+    mapped: false,
+    usable: 0,
+    notUrl: 0,
+    sample: null,
+  })
+  // An all-URL column is quiet.
+  assert.deepEqual(checkSourceLinks([cells('Fan', 'https://a.example/p/2')], m).notUrl, 0)
 })
 
 test('headings and lines already on the claim start unticked', () => {

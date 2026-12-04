@@ -3303,3 +3303,43 @@ the parsed pages as claim photos, unattached; (c) attach the page to the lines
 it produced — but rule 1 says a photo backs at most ONE item, so one statement
 page cannot back eight lines, and this would need a claim-level documents
 concept rather than a photo. (a) and (b) are small; (c) is a product decision.
+
+---
+
+## 42 — An import batch id on the row, so an import can be taken back tomorrow
+
+**Why now.** A 697-row inventory imported on 2026-12-04 with its Source-link
+column mapped and not one link landed — the file was a Google Sheet downloaded
+as CSV, and a CSV cannot carry a hyperlink, so the addresses never left the
+spreadsheet. The import itself was correct. Undoing it was not possible in the
+product: the worksheet's bulk Delete takes ticked rows, 697 of 2,475 cannot be
+ticked, and there is no filter that says "the rows that arrived together". It
+was undone by calling `DELETE /v1/claim_items` directly against prod.
+
+The frontend has since kept `item_ids` from the create and put **Undo this
+import** on the result step, which covers the next sixty seconds. It cannot
+cover the case that actually matters — the adjuster who opens the worksheet,
+scrolls, sees the column is empty and comes back. Those ids are gone with the
+page.
+
+**The ask.** An `import_batch_id` (uuid) stamped on every row created by one
+`POST /v1/claims/{id}/items/bulk` call, returned in the 202 beside `item_ids`,
+exposed on the list payload, and filterable:
+`GET /v1/claim_items?claim_id=…&import_batch_id=…`.
+
+That is enough for the worksheet to offer the same batch filter the photo path
+already has (rule 22d) and for Delete to act on a whole import. Chunking means
+one file is several calls, so either accept a client-supplied batch id on the
+request, or return one per call and let the client hold the set — whichever is
+cheaper; the client knows which calls belong to one file.
+
+**Not asked for:** soft delete, an undo endpoint, or a compliance trail. Rule 15
+settles that — hard delete is the product decision, and `DELETE
+/v1/claim_items` already does the work. This is only about being able to NAME
+the rows.
+
+**Related, already fixed client-side:** the preview now reports a mapped
+Source-link column that holds no URLs, so this particular file cannot waste an
+import again. Worth knowing on your side too: `parse_xlsx` reads
+`cell.hyperlink.target` and recovers these links properly — it is the CSV path
+that cannot, and that is the file format adjusters reach for first.

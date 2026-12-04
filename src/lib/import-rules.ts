@@ -178,6 +178,58 @@ export function isBlankRow(row: BulkRow): boolean {
   )
 }
 
+export type SourceLinkCheck = {
+  /** The adjuster mapped a column to Source link. */
+  mapped: boolean
+  /** Cells that are a real http(s) URL and will be imported. */
+  usable: number
+  /** Cells holding something that is NOT a URL, and will be dropped. */
+  notUrl: number
+  /** The commonest of those, to quote back. */
+  sample: string | null
+}
+
+/**
+ * What the mapped Source-link column actually holds.
+ *
+ * THIS EXISTS BECAUSE THE DROP WAS SILENT. 2026-12-04: a 697-row inventory
+ * imported with the Link column mapped and not one link landed. The file was a
+ * Google Sheet downloaded as CSV, and **a CSV cannot carry a hyperlink** -- the
+ * cells held the display text "Link" 663 times and no address anywhere. Nothing
+ * was wrong with the mapping; the URLs never left the spreadsheet. But the
+ * preview said nothing, so the only way to find out was to import 697 rows and
+ * read the worksheet, and the only way back was 697 deletes.
+ *
+ * A .xlsx keeps the hyperlink and the parser reads its target, so the fix is a
+ * different download -- which is worth saying BEFORE the import, not after.
+ */
+export function checkSourceLinks(
+  rows: ParsedRow[],
+  mapping: Partial<Record<MappableField, number>>,
+): SourceLinkCheck {
+  const col = mapping.manual_source_url
+  if (col === undefined || col < 0) return { mapped: false, usable: 0, notUrl: 0, sample: null }
+  let usable = 0
+  const others = new Map<string, number>()
+  for (const row of rows) {
+    const text = cell(row, col)
+    if (!text) continue
+    if (parseSourceUrl(text)) usable += 1
+    else others.set(text, (others.get(text) ?? 0) + 1)
+  }
+  let notUrl = 0
+  let sample: string | null = null
+  let best = 0
+  for (const [text, n] of others) {
+    notUrl += n
+    if (n > best) {
+      best = n
+      sample = text
+    }
+  }
+  return { mapped: true, usable, notUrl, sample }
+}
+
 export type ImportGuard = { ok: true } | { ok: false; reason: 'nothing_selected' }
 
 /**

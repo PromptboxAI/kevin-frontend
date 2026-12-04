@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import Alert from '../components/Alert'
 import AppHeader from '../components/AppHeader'
 import Badge from '../components/Badge'
 import { I, Icon } from '../components/Icon'
 import { ApiError } from '../lib/api'
 import { fmtInt, fmtUSD } from '../lib/format'
+import { deleteItems } from '../lib/mutations'
 import {
   IMAGE_PARSE_MAX,
   PARSE_ACCEPT,
@@ -18,9 +19,11 @@ import type { ParseResponse, PreviewResponse } from '../lib/import'
 import {
   MAPPABLE,
   blankRowIndexes,
+  checkSourceLinks,
   confirmSpend,
   guardImport,
   hasFilePrice,
+  IMPORT_CHUNK,
   initialSelection,
   planImportPasses,
   toBulkRow,
@@ -69,7 +72,6 @@ const PRICE_REFUSED =
 
 export default function ImportPage() {
   const { claimId = '' } = useParams()
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -184,6 +186,16 @@ export default function ImportPage() {
   const localFilePriced = useMemo(() => rows.filter(hasFilePrice).length, [rows])
   const existingCount = parsed ? parsed.rows.filter((r) => r.existing_line != null).length : 0
 
+  /**
+   * What the import created, kept so it can be taken back.
+   *
+   * `…/items/bulk` answers with `item_ids`, so the ids of the rows this screen
+   * just made are already in hand -- see the undo button on step 4.
+   */
+  const [created, setCreated] = useState<number[] | null>(null)
+  /* Arms on the first click: 697 rows is too many to delete on a stray one. */
+  const [undoArmed, setUndoArmed] = useState(false)
+
   const doPreview = useMutation({
     mutationFn: () => previewImport(claimId, rows),
     onSuccess: (result) => {
@@ -228,13 +240,20 @@ export default function ImportPage() {
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['claim-items', claimId] })
       void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
+      setCreated(result.ids)
+      /*
+       * DELIBERATELY NO LONGER NAVIGATES (2026-12-04). It used to drop the
+       * adjuster on the worksheet the moment the last chunk landed, which threw
+       * away the one thing that makes an import reversible: the ids it just
+       * created. A 697-row import that came in wrong then had to be undone by
+       * ticking 697 checkboxes. The result step keeps them and offers Undo; the
+       * worksheet is one click away.
+       */
       if (result.truncated) {
         setNotice(
           `Imported ${fmtInt(result.created)} rows, then your allowance ran out. The rest are still in your file — top up and import it again to add them.`,
         )
-        return
       }
-      navigate(`/claims/${claimId}`)
     },
     onError: (error) => {
       fail('Import stopped')(error)
@@ -242,7 +261,39 @@ export default function ImportPage() {
     },
   })
 
+  /**
+   * Take the whole import back.
+   *
+   * The rows were created seconds ago and have never been exported, so the
+   * numbering argument against deleting lines (rule 22b) does not apply: these
+   * are the tail of the claim and nothing cites them. Hard delete, in the same
+   * 500-row chunks the create used. Photos are never touched by this route,
+   * and an import has none.
+   */
+  const doUndo = useMutation({
+    mutationFn: async () => {
+      const ids = created ?? []
+      let deleted = 0
+      for (let i = 0; i < ids.length; i += IMPORT_CHUNK) {
+        const ack = await deleteItems(ids.slice(i, i + IMPORT_CHUNK))
+        deleted += ack.deleted
+      }
+      return deleted
+    },
+    onSuccess: (deleted) => {
+      void queryClient.invalidateQueries({ queryKey: ['claim-items', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
+      setCreated([])
+      setNotice(
+        `Removed ${fmtInt(deleted)} ${deleted === 1 ? 'line' : 'lines'}. The claim is back to where it was before this import — your file is unchanged, so you can fix it and import again.`,
+      )
+    },
+    onError: fail('Could not undo the import'),
+  })
+
   const guard = guardImport(rows)
+  /* What the mapped Source-link column really holds. Dropped silently once. */
+  const links = parsed ? checkSourceLinks(parsed.rows, mapping) : null
   /* Not a blocker -- stated, then imported as blank lines. See planImportPasses. */
   const blanks = price ? blankRowIndexes(rows).length : 0
   const filePriced = preview ? (preview.file_priced ?? localFilePriced) : localFilePriced
@@ -737,6 +788,39 @@ export default function ImportPage() {
               </span>
             </label>
 
+            {links?.mapped && links.notUrl > 0 && links.usable === 0 ? (
+              <Alert
+                tone="error"
+                title="No links will be imported"
+                action={
+                  <button
+                    type="button"
+                    className="k-btn k-btn--ghost k-btn--sm"
+                    onClick={() => setStep(0)}
+                  >
+                    Choose a different file
+                  </button>
+                }
+              >
+                Your Source link column holds {links.sample ? `“${links.sample}”` : 'text'},
+                not a web address — {fmtInt(links.notUrl)}{' '}
+                {links.notUrl === 1 ? 'row' : 'rows'} of it.{' '}
+                {parsed?.format === 'csv'
+                  ? 'A CSV cannot carry a hyperlink: when a spreadsheet is downloaded as CSV the address is thrown away and only the words stay. Download the same sheet as Excel (.xlsx) and the links come through.'
+                  : 'The cells need the full address, starting http:// or https://.'}{' '}
+                Everything else on this screen imports normally.
+              </Alert>
+            ) : links?.mapped && links.notUrl > 0 ? (
+              <div className="k-skipline">
+                <Icon d={I.warn} size={13} />
+                <span>
+                  {fmtInt(links.usable)} of your Source link cells are web addresses and will be
+                  imported. {fmtInt(links.notUrl)} hold {links.sample ? `“${links.sample}”` : 'other text'}{' '}
+                  and will be left out — a link has to start http:// or https://.
+                </span>
+              </div>
+            ) : null}
+
             {blanks > 0 ? (
               <div className="k-skipline">
                 <Icon d={I.info} size={13} />
@@ -817,6 +901,39 @@ export default function ImportPage() {
                   Resume from batch {fmtInt((progress?.done ?? 0) + 1)}
                 </button>
               </div>
+            ) : doImport.isSuccess ? (
+              <div className="k-intake-actions">
+                <Link to={`/claims/${claimId}`} className="k-btn">
+                  Open worksheet
+                </Link>
+                {/* The ONE window in which an import is reversible in one click.
+                    Leave the screen and it is 697 checkboxes again. */}
+                {created && created.length > 0 ? (
+                  <button
+                    type="button"
+                    className="k-btn k-btn--ghost"
+                    disabled={doUndo.isPending}
+                    onClick={() => {
+                      if (undoArmed) doUndo.mutate()
+                      else setUndoArmed(true)
+                    }}
+                  >
+                    {doUndo.isPending
+                      ? 'Removing…'
+                      : undoArmed
+                        ? `Yes — remove all ${fmtInt(created.length)}`
+                        : 'Undo this import'}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {doImport.isSuccess && created && created.length > 0 ? (
+              <span className="k-ifield-hint">
+                {undoArmed
+                  ? 'Deletes the lines this import created and nothing else. Your file is untouched, so you can import it again.'
+                  : 'Wrong file, or a column that did not come through? Undo removes exactly these lines while you are on this screen.'}
+              </span>
             ) : null}
           </section>
         ) : null}
