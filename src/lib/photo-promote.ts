@@ -125,6 +125,22 @@ export async function mapLimit<T>(
   await Promise.all(workers)
 }
 
+/**
+ * Above this many, the button asks first.
+ *
+ * Not a gate on readiness -- Kevin never has those (rule 16) -- but on an
+ * accident. "Select all" on a real claim can be 1,300 photos, the button then
+ * reads "Make 1,300 line items", and one stray click creates 1,300 worksheet
+ * rows that there is no bulk way to remove. Promoting a dozen is a normal
+ * edit; promoting a thousand is a decision, and it costs one extra click to
+ * tell them apart.
+ */
+export const BULK_CONFIRM_AT = 50
+
+export function needsConfirm(n: number): boolean {
+  return n > BULK_CONFIRM_AT
+}
+
 export type PromoteOutcome = {
   /** Rows created AND given their photo. */
   done: number

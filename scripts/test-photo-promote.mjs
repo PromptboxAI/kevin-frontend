@@ -8,11 +8,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   ATTACH_CONCURRENCY,
+  BULK_CONFIRM_AT,
   PROMOTE_CHUNK,
   chunkPhotos,
   groupsToExclude,
   mapLimit,
   pairRows,
+  needsConfirm,
   promotablePhotos,
   promoteSummary,
 } from '../src/lib/photo-promote.ts'
@@ -113,4 +115,12 @@ test('the summary says the awkward parts out loud', () => {
   assert.match(partial, /still on the claim/)
   assert.match(partial, /10 were not reached/)
   assert.equal(promoteSummary({ done: 0, orphanRows: 0, skipped: 4 }), 'Nothing was created.')
+})
+
+test('a big selection asks before it fires, a small one does not', () => {
+  assert.equal(BULK_CONFIRM_AT, 50)
+  assert.equal(needsConfirm(1), false)
+  assert.equal(needsConfirm(50), false)
+  assert.equal(needsConfirm(51), true)
+  assert.equal(needsConfirm(1328), true)
 })

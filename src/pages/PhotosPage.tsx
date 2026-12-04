@@ -22,6 +22,7 @@ import {
   chunkPhotos,
   groupsToExclude,
   mapLimit,
+  needsConfirm,
   pairRows,
   promotablePhotos,
   promoteCostNote,
@@ -262,6 +263,21 @@ export default function PhotosPage() {
    */
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set())
 
+  /*
+   * Past 50 the button asks before it fires, and this is the arming flag.
+   *
+   * Disarmed the moment the selection moves -- adjusted during render, like
+   * the window reset above, so an armed button can never be left pointing at
+   * a set the adjuster has since changed. Arming itself does not touch
+   * `picked`, so it survives its own click.
+   */
+  const [armBulk, setArmBulk] = useState(false)
+  const [prevPicked, setPrevPicked] = useState(picked)
+  if (prevPicked !== picked) {
+    setPrevPicked(picked)
+    if (armBulk) setArmBulk(false)
+  }
+
   const filterKey = `${state ?? ''}|${room ?? ''}|${q}`
   const [prevFilter, setPrevFilter] = useState(filterKey)
   if (prevFilter !== filterKey) {
@@ -372,6 +388,7 @@ export default function PhotosPage() {
     },
     onSuccess: (outcome) => {
       setPicked(new Set())
+      setArmBulk(false)
       setPromoteNote(promoteSummary(outcome))
       void queryClient.invalidateQueries({ queryKey: ['claim-photos', claimId] })
       void queryClient.invalidateQueries({ queryKey: ['claim-items-flat', claimId] })
@@ -682,20 +699,35 @@ export default function PhotosPage() {
                     type="button"
                     className="k-btn k-btn--sm k-btn--ghost"
                     disabled={promoteMany.isPending}
-                    onClick={() => setPicked(new Set())}
+                    onClick={() => {
+                      setPicked(new Set())
+                      setArmBulk(false)
+                    }}
                   >
-                    Clear
+                    {armBulk ? 'Cancel' : 'Clear'}
                   </button>
+                  {/* One extra click past 50, and only past 50 (see
+                      BULK_CONFIRM_AT). Nothing here is a readiness gate --
+                      rule 16 -- it guards against the stray click that
+                      creates a thousand rows there is no bulk way to undo. */}
                   <button
                     type="button"
                     className="k-btn k-btn--sm"
                     disabled={promoteMany.isPending}
                     title="Creates one blank worksheet line per photo, for you to describe and price"
-                    onClick={() => promoteMany.mutate(chosen)}
+                    onClick={() => {
+                      if (needsConfirm(chosen.length) && !armBulk) {
+                        setArmBulk(true)
+                        return
+                      }
+                      promoteMany.mutate(chosen)
+                    }}
                   >
                     {promoting
                       ? `Creating ${fmtInt(promoting.done)} of ${fmtInt(promoting.total)}…`
-                      : `Make ${fmtInt(picked.size)} line item${picked.size === 1 ? '' : 's'}`}
+                      : armBulk
+                        ? `Yes — create ${fmtInt(picked.size)} blank lines`
+                        : `Make ${fmtInt(picked.size)} line item${picked.size === 1 ? '' : 's'}`}
                   </button>
                 </>
               ) : null}
