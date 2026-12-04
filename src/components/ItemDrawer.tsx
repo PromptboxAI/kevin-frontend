@@ -950,6 +950,22 @@ export default function ItemDrawer({
                 <span className="k-insp-hint">
                   {[
                     data.valuation_basis ? `Basis: ${BASIS_LABEL[data.valuation_basis]}` : null,
+                    /*
+                     * WHERE A MANUAL PRICE CAME FROM.
+                     *
+                     * `override_reason` has been on the detail payload all
+                     * along and was rendered nowhere -- so a line imported
+                     * from a priced list ("Price from imported list") was
+                     * indistinguishable from one an adjuster typed, on a
+                     * figure nobody can otherwise account for. Owner asked
+                     * where the source was on eight custom-furniture lines
+                     * worth 2,300; the answer existed and was invisible.
+                     *
+                     * Detail only: the LIST payload omits this field, which
+                     * is why the worksheet Source column still shows "+ add"
+                     * rather than naming the file (BACKEND-PROMPTS 41).
+                     */
+                    data.override_reason ? `Price source: ${data.override_reason}` : null,
                     data.depreciation_method
                       ? `Method: ${data.depreciation_method.replace('_', ' ')}`
                       : null,

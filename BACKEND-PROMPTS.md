@@ -3265,3 +3265,41 @@ queue is 50 rows in 2 causes:
 Both look like bugs since fixed, leaving dead-letter rows behind. Please confirm,
 and clear them if so — the count on that screen should mean "needs attention",
 not "history".
+
+---
+
+## 41 · `override_reason` on the claim-items LIST payload
+
+**Measured on prod 2026-12-04.** `GET /v1/claim_items/{id}` (detail) returns
+`override_reason: "Price from imported list"` on a line created by
+`…/items/bulk` with a file price. `GET /v1/claim_items?claim_id=…` (the list
+the worksheet grid renders from) **does not include the field at all**.
+
+Consequence on screen: the worksheet's Source column shows a receipt line as
+**"Receipt"** — it can, because `valuation_basis` IS on the list row — but an
+imported, file-priced line falls through to the dashed **"+ add"** chip, which
+reads as *no source, go find one*. On the owner's Hansen claim that is eight
+custom-furniture lines totalling $42,300 whose prices came from a named
+preparer's replacement-value statement, displayed as though nobody knows where
+the figures came from.
+
+The provenance already exists and is already written. It is one field short of
+being visible.
+
+**Ask:** include `override_reason` in the claim-items list serialiser, same
+value as the detail route. No new computation, no new column.
+
+Once it lands the frontend will add a Source-column case beside the existing
+receipt one — naming the origin instead of offering "+ add" — exactly as
+`valuation_basis === 'receipt'` already does.
+
+**Related, separate, worth a decision rather than a patch:** a photographed
+inventory posted to `…/items/parse` is transcribed and discarded. Verified:
+Hansen's photo count was 2,250 before and after the furniture import, and each
+of the eight lines has `photos: []`. So the document that substantiates
+$42,300 is on nobody's claim. Options, in rough order of cost: (a) leave it,
+and tell adjusters to upload the page through Add photos separately; (b) keep
+the parsed pages as claim photos, unattached; (c) attach the page to the lines
+it produced — but rule 1 says a photo backs at most ONE item, so one statement
+page cannot back eight lines, and this would need a claim-level documents
+concept rather than a photo. (a) and (b) are small; (c) is a product decision.
