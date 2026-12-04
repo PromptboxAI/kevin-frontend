@@ -12,11 +12,21 @@ import ReceiptPdfTile from '../components/ReceiptPdfTile'
 import { isPdfUrl } from '../lib/receipt-rules'
 import { ApiError, api, retryUnlessMissing } from '../lib/api'
 import { attachItemPhotos, detachItemPhotos } from '../lib/evidence'
-import { createBlankRow } from '../lib/mutations'
+import { createBlankRow, createBlankRows } from '../lib/mutations'
 import { deleteStagingPhoto, getStaging, reclassifyGroup } from '../lib/staging'
 import { deleteConflictCopy } from '../lib/staging-copy'
-import { fmtConfidence, fmtUSD } from '../lib/format'
+import { fmtConfidence, fmtInt, fmtUSD } from '../lib/format'
 import { fetchAllClaimPhotos } from '../lib/photos'
+import {
+  ATTACH_CONCURRENCY,
+  chunkPhotos,
+  groupsToExclude,
+  mapLimit,
+  pairRows,
+  promotablePhotos,
+  promoteCostNote,
+  promoteSummary,
+} from '../lib/photo-promote'
 import { numberRows } from '../lib/rows'
 import {
   bucketOf,
@@ -86,6 +96,7 @@ const PAGE = 36
 export default function PhotosPage() {
   const { claimId = '' } = useParams()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   const { data: claim, error: claimError } = useQuery({
     queryKey: ['claim', claimId],
@@ -239,11 +250,24 @@ export default function PhotosPage() {
    * new result set with the OLD window first, so narrowing a filter briefly
    * shows more tiles than match it.
    */
+  /**
+   * The bulk selection, and why it is CLEARED when the filter moves.
+   *
+   * Keeping it would be friendlier right up until it was not: select all 51
+   * in staging, switch the facet to "Backs a line item", press the button,
+   * and 51 rows appear for photos that are no longer on screen. An action
+   * whose target you cannot see is the one kind of bulk action that must not
+   * exist. Selection is therefore always a subset of what is visible, and
+   * "Select all" means exactly what the grid is showing.
+   */
+  const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set())
+
   const filterKey = `${state ?? ''}|${room ?? ''}|${q}`
   const [prevFilter, setPrevFilter] = useState(filterKey)
   if (prevFilter !== filterKey) {
     setPrevFilter(filterKey)
     setShown(PAGE)
+    if (picked.size > 0) setPicked(new Set())
   }
 
   /**
@@ -281,6 +305,87 @@ export default function PhotosPage() {
     setFocused(photos[0].photo_id)
   }, [photos, joined])
 
+  /**
+   * MAKE LINE ITEMS FROM EVERY SELECTED PHOTO.
+   *
+   * The same three steps as the detail panel's single-photo promote, in the
+   * same order and for the same reasons (see that mutation for the long
+   * version): exclude the live staging sets FIRST so nothing can be promoted
+   * twice, then create the rows, then attach each photo to its row.
+   *
+   * What bulk adds:
+   *
+   *   - ONE insert per 500 rows rather than one per row. 300 rows created
+   *     one at a time is 300 round trips, about a minute, with nothing on
+   *     screen but a spinner.
+   *   - A short `item_ids` answer STOPS the run. Pairing is positional, so a
+   *     missing row would slide every later photo onto the wrong line, and a
+   *     quietly mis-paired worksheet is worse than a refusal.
+   *   - A failed attach is counted, not thrown. The row exists and is blank;
+   *     saying so is the honest end state, and the photo is untouched on the
+   *     claim either way (rule 22 -- nothing here destroys evidence).
+   *
+   * It does NOT navigate afterwards. The single-photo version jumps to the
+   * row because there is exactly one and typing its description is the next
+   * thing to do; jumping to one of 300 would be an arbitrary choice.
+   */
+  const [promoting, setPromoting] = useState<{ done: number; total: number } | null>(null)
+  const [promoteNote, setPromoteNote] = useState<string | null>(null)
+
+  const promoteMany = useMutation({
+    mutationFn: async (chosen: ClaimPhoto[]) => {
+      setPromoteNote(null)
+      setPromoting({ done: 0, total: chosen.length })
+      const ids = new Set(chosen.map((p) => p.photo_id))
+
+      // 1. Live sets first, and only if any selected photo could be in one.
+      if (chosen.some((p) => p.session_id != null)) {
+        const session = await getStaging(claimId).catch(() => null)
+        for (const key of groupsToExclude(session?.groups ?? [], ids)) {
+          await reclassifyGroup(claimId, key, 'context').catch(() => null)
+        }
+      }
+
+      // 2 & 3. Rows, then their photos.
+      let done = 0
+      let orphanRows = 0
+      let reached = 0
+      for (const batch of chunkPhotos(chosen)) {
+        const created = await createBlankRows(
+          claimId,
+          batch.map((p) => ({ room: p.room })),
+        )
+        const { pairs, short } = pairRows(batch, created.item_ids ?? [])
+        await mapLimit(pairs, ATTACH_CONCURRENCY, async ({ photo: p, rowId }) => {
+          try {
+            await attachItemPhotos(rowId, [p.photo_id])
+            done += 1
+          } catch {
+            orphanRows += 1
+          }
+          setPromoting({ done: done + orphanRows, total: chosen.length })
+        })
+        reached += pairs.length
+        if (short) break
+      }
+      return { done, orphanRows, skipped: chosen.length - reached }
+    },
+    onSuccess: (outcome) => {
+      setPicked(new Set())
+      setPromoteNote(promoteSummary(outcome))
+      void queryClient.invalidateQueries({ queryKey: ['claim-photos', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['claim-items-flat', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['claim-items', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['staging', claimId] })
+    },
+    onError: (e: unknown) =>
+      setPromoteNote(
+        `Could not finish making line items${e instanceof Error ? ` — ${e.message}` : ''}. Any lines already created are on the worksheet.`,
+      ),
+    onSettled: () => setPromoting(null),
+  })
+
   const visible = useMemo(() => {
     let out = photos
     if (state) out = out.filter((p) => bucketOf(p) === state)
@@ -316,6 +421,22 @@ export default function PhotosPage() {
     }
     return out
   }, [photos, state, room, q, byId])
+
+  /*
+   * WHAT SELECT-ALL MEANS: everything on screen that backs no line.
+   *
+   * Derived from `visible`, so it tracks the facet, the room and the search
+   * box -- and from `item_id == null` rather than the staging bucket, because
+   * a photo unlinked from a row is just as promotable as one that never got
+   * there. A photo that already backs a line gets no checkbox at all: two
+   * worksheet rows for one object is the one outcome rule 1 forbids.
+   */
+  const selectable = useMemo(() => promotablePhotos(visible), [visible])
+  const chosen = useMemo(
+    () => selectable.filter((p) => picked.has(p.photo_id)),
+    [selectable, picked],
+  )
+  const allPicked = selectable.length > 0 && chosen.length === selectable.length
 
   const focus = focused == null ? null : (photos.find((p) => p.photo_id === focused) ?? null)
   const focusItem = focus ? itemForPhoto(focus, byId) : null
@@ -514,6 +635,68 @@ export default function PhotosPage() {
             </div>
           </div>
 
+          {selectable.length > 0 && joined ? (
+            <div className={`k-photo-selbar ${picked.size > 0 ? 'k-photo-selbar--on' : ''}`}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={allPicked}
+                  /* Some-but-not-all reads as a third state, and a plain
+                     checked box there would claim more than is true. */
+                  ref={(el) => {
+                    if (el) el.indeterminate = picked.size > 0 && !allPicked
+                  }}
+                  onChange={() =>
+                    setPicked(allPicked ? new Set() : new Set(selectable.map((p) => p.photo_id)))
+                  }
+                />
+                {picked.size > 0 ? (
+                  <span>
+                    <span className="k-photo-selbar-n">{fmtInt(picked.size)}</span> selected
+                  </span>
+                ) : (
+                  <span>
+                    Select all {fmtInt(selectable.length)} backing no line
+                    {selectable.length === visible.length ? '' : ' here'}
+                  </span>
+                )}
+              </label>
+              <span className="k-photo-selbar-sp" />
+              {picked.size > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    className="k-btn k-btn--sm k-btn--ghost"
+                    disabled={promoteMany.isPending}
+                    onClick={() => setPicked(new Set())}
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    className="k-btn k-btn--sm"
+                    disabled={promoteMany.isPending}
+                    title="Creates one blank worksheet line per photo, for you to describe and price"
+                    onClick={() => promoteMany.mutate(chosen)}
+                  >
+                    {promoting
+                      ? `Creating ${fmtInt(promoting.done)} of ${fmtInt(promoting.total)}…`
+                      : `Make ${fmtInt(picked.size)} line item${picked.size === 1 ? '' : 's'}`}
+                  </button>
+                </>
+              ) : null}
+              {picked.size > 0 ? <p className="k-photo-selnote">{promoteCostNote}</p> : null}
+              {promoteNote ? (
+                <p className="k-photo-selnote" style={{ color: 'var(--k-fg-2)' }}>
+                  {promoteNote}{' '}
+                  <Link className="k-link" to={`/claims/${encodeURIComponent(claimId)}`}>
+                    Open the worksheet →
+                  </Link>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           {error ? (
             <p style={{ fontSize: 12.5, color: 'var(--k-danger)' }}>
               Could not load photos. {(error as Error).message}
@@ -530,19 +713,49 @@ export default function PhotosPage() {
                 : 'No photos match that filter.'}
             </p>
           ) : (
-            <div className="k-photos-grid">
-              {visible.slice(0, shown).map((p) => (
-                <PhotoTile
-                  key={p.photo_id}
-                  photo={p}
-                  item={itemForPhoto(p, byId)}
-                  lineNo={p.item_id == null ? undefined : lineNos.get(p.item_id)}
-                  frames={p.item_id == null ? 0 : (frames.get(p.item_id) ?? 0)}
-                  frameNo={frameNos.get(p.photo_id)}
-                  on={p.photo_id === focused}
-                  onOpen={() => setFocused(p.photo_id)}
-                />
-              ))}
+            <div
+              className={`k-photos-grid ${picked.size > 0 ? 'k-photos-grid--picking' : ''}`}
+            >
+              {visible.slice(0, shown).map((p) => {
+                const pickable = p.item_id == null
+                const on = picked.has(p.photo_id)
+                return (
+                  <div
+                    key={p.photo_id}
+                    className={`k-photo-cell ${on ? 'k-photo-cell--on' : ''}`}
+                  >
+                    {/* Outside the tile, never inside it: the tile is a
+                        <button> and nesting one inside another is markup the
+                        browser un-nests, which would leave this unclickable. */}
+                    {pickable ? (
+                      <button
+                        type="button"
+                        className={`k-photo-pick ${on ? 'k-photo-pick--on' : ''}`}
+                        aria-pressed={on}
+                        aria-label={on ? 'Deselect this photo' : 'Select this photo'}
+                        onClick={() =>
+                          setPicked((prev) => {
+                            const next = new Set(prev)
+                            if (!next.delete(p.photo_id)) next.add(p.photo_id)
+                            return next
+                          })
+                        }
+                      >
+                        <Icon d={on ? I.check : I.plus} size={12} />
+                      </button>
+                    ) : null}
+                    <PhotoTile
+                      photo={p}
+                      item={itemForPhoto(p, byId)}
+                      lineNo={p.item_id == null ? undefined : lineNos.get(p.item_id)}
+                      frames={p.item_id == null ? 0 : (frames.get(p.item_id) ?? 0)}
+                      frameNo={frameNos.get(p.photo_id)}
+                      on={p.photo_id === focused}
+                      onOpen={() => setFocused(p.photo_id)}
+                    />
+                  </div>
+                )
+              })}
             </div>
           )}
 

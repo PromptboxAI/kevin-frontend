@@ -278,6 +278,36 @@ export function createBlankRow(claimId: string) {
 }
 
 /**
+ * MANY blank rows, in ONE request.
+ *
+ * The bulk route takes up to 500 and returns `item_ids` in the order sent, so
+ * promoting 300 photos is one insert rather than 300 -- which is the
+ * difference between a few seconds and the minute-plus that reads as "stuck".
+ * `price: false` is required for blank descriptions (the server rejects the
+ * combination otherwise) and is also what makes these rows FREE: the allowance
+ * is charged the first time Kevin prices an item, and a placeholder row has
+ * nothing to search on.
+ *
+ * `room` rides along because the photo carries one and the worksheet has a
+ * Room/Area column; today it is almost always null, and that costs nothing.
+ */
+export function createBlankRows(claimId: string, rows: { room?: string | null }[]) {
+  return api.post<BulkCreateResponse>(
+    `/v1/claims/${encodeURIComponent(claimId)}/items/bulk`,
+    {
+      json: {
+        items: rows.map((r) => ({
+          description: '',
+          quantity: 1,
+          ...(r.room ? { room: r.room } : {}),
+        })),
+        price: false,
+      },
+    },
+  )
+}
+
+/**
  * Pull the six money columns off either write response. Both endpoints return
  * the same block, so the caller never branches on which one it hit.
  */
