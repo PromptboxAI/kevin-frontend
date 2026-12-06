@@ -4435,6 +4435,12 @@
     .k-skipline { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--k-line); background: var(--k-bg-2); font-size: 11.5px; color: var(--k-fg-4); line-height: 1.5; }
     .k-skipline > svg { flex: 0 0 auto; margin-top: 1px; }
 
+    /* Select all, inside .k-stage-countline. A link-weight button: it sits in a
+       sentence, so a filled control would outrank the Merge/Delete bar it feeds. */
+    .k-stage-selall { margin-left: 8px; padding: 0; background: none; border: 0; font: inherit; color: var(--k-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+    .k-stage-selall:hover { color: var(--k-accent-2, var(--k-accent)); }
+    .k-stage-selall:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; border-radius: 3px; }
+
     .k-stage-scope { display: flex; align-items: flex-start; gap: 8px; max-width: 700px; margin: 8px 0 0; padding: 10px 13px; background: var(--k-accent-soft); border-radius: 9px; font-size: 12.5px; color: var(--k-fg-3); line-height: 1.5; }
     .k-stage-scope > svg { flex: 0 0 auto; color: var(--k-accent); margin-top: 1px; }
     .k-stage-scope strong { color: var(--k-fg-2); font-weight: 700; }

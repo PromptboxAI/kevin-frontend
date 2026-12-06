@@ -1063,6 +1063,31 @@ export default function StagingPage() {
                 {' '}
                 · select sets to merge, exclude, or delete them
               </span>
+              {/*
+                SELECT ALL. Delete has always been able to take a whole
+                selection; there was simply no way to MAKE one bigger than
+                your patience. Owner, 2026-12-06, having uploaded the wrong
+                batch: "I don't have a select all button" -- 43 sets, 43
+                clicks, to undo one mistaken drop.
+
+                Deliberately not a header checkbox: the tri-state control
+                that implies (none / some / all) reads as a filter on a
+                grid of picture cards. A plain verb that flips to its
+                opposite says what it does.
+              */}
+              {groups.length > 0 ? (
+                <button
+                  type="button"
+                  className="k-stage-selall"
+                  onClick={() =>
+                    setSel(sel.length === groups.length ? [] : groups.map((g) => g.group_key))
+                  }
+                >
+                  {sel.length === groups.length
+                    ? 'Clear selection'
+                    : `Select all ${fmtInt(groups.length)}`}
+                </button>
+              ) : null}
             </>
           )}
         </div>
