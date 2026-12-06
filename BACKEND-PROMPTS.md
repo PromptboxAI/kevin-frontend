@@ -3408,3 +3408,62 @@ replace the whole thing with four calls.
 *Client-side for now: 6 concurrent, and reconcile against a re-read rather
 than trusting the response, since a 502 here does not mean the row is
 unchanged.*
+
+---
+
+## 44 — Compact line numbers, but only before the first export
+
+**Owner, 2026-12-06, looking at the worksheet:** the `#` column jumps
+**1823 → 2521**, and "there is a jump in numbers and that should never
+happen."
+
+### Why it happens, and why it is not a defect
+
+The gap is ask 29 / migration 0062 working as designed. `claims.next_line_no`
+plus an insert trigger assign `line_no` at creation; it is never reused and
+never renumbered, and the export reads the same column. That replaced
+POSITION-based numbering, under which deleting one row shifted every row
+beneath it and a schedule already sent to a carrier began citing different
+items. On `hansen-contents` the gap is exactly the 697-row import that was
+reverted (#1824–#2520), plus 108 more from other deletions: 3,217 highest
+number against 2,412 rows, 805 retired.
+
+So the owner's rule and rule 22b collide head on. Once a row is deleted you
+can have contiguous numbers or immutable numbers, not both. **One of them has
+to give, and which one depends on a fact neither rule mentions.**
+
+### The resolution: numbers are only sacred once they have left the building
+
+Rule 22b's own justification is "because an export already sent to a carrier
+cites those numbers." That is a CONDITION, not a constant. **`hansen-contents`
+has `exported_at: null`** — nothing has ever gone out, so those 697 numbers
+have never appeared on any document, and nothing anywhere refers to them.
+Keeping the hole costs the adjuster a worksheet that looks broken and buys
+precisely nothing.
+
+### The ask
+
+`POST /v1/claims/{claim_id}/renumber` — reassign `line_no` 1..N in current
+order and reset `next_line_no`.
+
+- **`409` once the claim has ever been exported** (`exported_at IS NOT NULL`,
+  or any export job on record — whichever is the firmer signal your side).
+  After the first export the gap is load-bearing and must stay.
+- Returns `{ renumbered, highest }` so the UI can say what happened.
+- Should the client call it automatically after a bulk delete on an unexported
+  claim, or only from an explicit control? Owner's call, but automatic is
+  probably right: nobody wants to think about this, and before an export there
+  is no reason to.
+
+**Frontend cannot do any part of this.** `line_no` is response-only — there is
+no write path, and `numberRows` in `src/lib/rows.ts` deliberately refuses to
+invent one (a client-side index is exactly the bug 0062 removed, and on a
+claim with mixed numbering it could repeat a number on an exported schedule).
+
+### The other half, for claims that HAVE been exported
+
+There the hole stays, and the worksheet should say so rather than let it read
+as missing inventory: a thin marker between #1823 and #2521 along the lines of
+*"697 numbers retired — lines deleted after export v1"*. That is a frontend
+job and is not blocked on this ask; flagged here so the two halves are
+designed together rather than one being built twice.
