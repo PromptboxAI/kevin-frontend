@@ -3343,3 +3343,68 @@ Source-link column that holds no URLs, so this particular file cannot waste an
 import again. Worth knowing on your side too: `parse_xlsx` reads
 `cell.hyperlink.target` and recovers these links properly — it is the CSV path
 that cannot, and that is the file format adjusters reach for first.
+
+---
+
+## 43 — Receipt-derived lines that carry no purchase date, and an override route that falls over under load
+
+Two findings from a live 2,412-line total loss (`hansen-contents`), 2026-12-06.
+
+### 43a. 1,663 lines in a receipts room with no `receipt_imported` event
+
+The claim holds 1,671 lines whose `room_area` is "Receipts", priced by the
+engine (`retail` / `like_kind_new` / `comparable_sale`), each with a receipt
+image attached. **1,663 of them have `age_years: null`.**
+
+Sampled 40 of them across the whole set: **not one** has a `receipt_imported`
+event. No purchase date, no store, no `batch_id`. Their only events are
+`priced` + `completed`, and their images are hash-named jpegs. The 47 lines
+on the same claim with `valuation_basis: "receipt"` all DO have the event,
+with store and date present (`NFL Shop` / `2026-09-05`, `Fanatics` /
+`2025-11-18`), and their ages were set correctly from it — so
+`receipt_tasks.py` works where it runs.
+
+So either those 1,663 did not come through the receipt importer at all, or
+the event insert failed for every one of them. **Both are worth knowing, and
+the second is invisible by construction** — the insert is wrapped in
+`try/except` that only `logger.warning`s, so a line can be created, priced
+and photographed with its entire provenance silently absent. The contract's
+own sentence for order-total receipts says "the purchase date still sets
+`age_years`"; on this claim it did not, for 1,663 lines.
+
+**Consequences, in money.** `age_years: null` means 0% depreciation. Those
+lines carry **$81,898.66** RCV incl. tax against **$80,983.74** ACV — 1.1%
+depreciated, on a claim that otherwise depreciates 24.96%. That is roughly a
+quarter of the claim's replacement cost sitting at full value, which is the
+first thing a carrier would challenge.
+
+**Asks.** (1) Is the purchase date recoverable server-side for these lines —
+is it still in the `receipts` batch records even though it never reached
+`claim_item_events`? If so an owner-side backfill is far better than anything
+a client can do. (2) When the `receipt_imported` insert fails, surface it:
+either fail the line's creation or carry a flag on the row, because a
+warning in a log is not a channel the product can read. (3) Confirm which
+path actually created these, if the batch records can say.
+
+### 43b. `PATCH /claim_items/{row_id}/override` 502s under modest concurrency
+
+Setting `age_years` on 1,645 lines, each call routing through the engine:
+
+- **6 concurrent** — clean, ~2.2 writes/sec.
+- **20 concurrent** — **234 failures**, all `502` with
+  `{"detail":"Update failed: Server disconnected"}` or
+  `{"detail":"Update failed: [Errno 32] Broken pipe"}`.
+
+The route has no rate limiter (no `limiter.limit` on it in `main.py`), so
+there is nothing telling a client to slow down — it just drops connections,
+and a `502` from a write is ambiguous about whether the write landed. Either
+a limit with a `Retry-After`, or a documented safe concurrency, would let a
+client behave. A **bulk age endpoint** would be better still: this is the
+one field an adjuster sets across a whole claim, and 1,645 single-row engine
+recomputes is the wrong shape for it. `PATCH /v1/claim_items/age` taking
+`[{item_id, age_years}]` capped at 500, mirroring the bulk delete, would
+replace the whole thing with four calls.
+
+*Client-side for now: 6 concurrent, and reconcile against a re-read rather
+than trusting the response, since a 502 here does not mean the row is
+unchanged.*
