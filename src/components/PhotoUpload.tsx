@@ -17,7 +17,7 @@ import {
 import { hasDirectory, walkEntries } from '../lib/drop-walk'
 import type { WalkEntry } from '../lib/drop-walk'
 import type { RejectReason } from '../lib/upload'
-import { expandZip, keepPhotos } from '../lib/zip'
+import { ZipEmptyError, expandZip, keepPhotos } from '../lib/zip'
 import {
   byteFraction,
   bytesPerSecond,
@@ -81,6 +81,8 @@ export default function PhotoUpload({
   /** The archive we last tried, so a failed read offers Try again rather than
    *  making someone find the file in the picker a second time. */
   const [lastZip, setLastZip] = useState<File | null>(null)
+  /* The last failure was a zero-byte read: needs a fresh File, not a retry. */
+  const [zipWasEmpty, setZipWasEmpty] = useState(false)
   /**
    * The ETA clock, both halves in STATE rather than refs.
    *
@@ -178,11 +180,16 @@ export default function PhotoUpload({
 
   const takeZip = async (file: File) => {
     setZipError(null)
+    setZipWasEmpty(false)
     setLastZip(file)
     try {
       const { files, junk: dropped } = await expandZip(file, setExpanding)
       take(files, dropped)
     } catch (e) {
+      /* An empty read needs a FRESH File, not another go at this one -- the
+         size is a snapshot and will read zero forever. The panel offers the
+         picker instead of a retry that cannot work. */
+      setZipWasEmpty(e instanceof ZipEmptyError)
       setZipError(e instanceof Error ? e.message : 'Unknown error')
     } finally {
       setExpanding(null)
@@ -652,7 +659,19 @@ export default function PhotoUpload({
                 <Icon d={I.warn} size={14} />
                 <span className="k-reject-t">That .zip could not be opened</span>
                 <div style={{ flex: 1 }} />
-                {lastZip ? (
+                {zipWasEmpty ? (
+                  <button
+                    type="button"
+                    className="k-btn k-btn--sm k-btn--ghost"
+                    onClick={() => {
+                      setZipError(null)
+                      setZipWasEmpty(false)
+                      zipRef.current?.click()
+                    }}
+                  >
+                    Choose it again
+                  </button>
+                ) : lastZip ? (
                   <button
                     type="button"
                     className="k-btn k-btn--sm k-btn--ghost"
@@ -670,7 +689,9 @@ export default function PhotoUpload({
                 </button>
               </div>
               <div className="k-reject-ft">
-                {zipError} — try again, re-create the archive, or drop the photos in directly.
+                {zipWasEmpty
+                  ? `${zipError} — that usually means it had not finished downloading or syncing when you dropped it, not that it is really empty. Give it a moment and choose it again; retrying this copy cannot work, because the size was read when you dropped it.`
+                  : `${zipError} — try again, re-create the archive, or drop the photos in directly.`}
               </div>
             </div>
           ) : null}

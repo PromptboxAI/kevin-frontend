@@ -66,14 +66,37 @@ async function openEntries(archive: File) {
   throw last
 }
 
+/**
+ * The archive measured zero bytes, which on Windows usually means it was not
+ * finished when the drag began rather than that it is really empty.
+ *
+ * A DISTINCT TYPE BECAUSE THE RECOVERY IS DIFFERENT. Every other open failure
+ * is worth retrying against the same File -- that is what `openEntries` does,
+ * and it fixed the "says it couldn't be opened, works on the second try"
+ * report. This one cannot be: **`File.size` is a snapshot** taken when the
+ * drop or the pick created the object, and it never updates. So re-running
+ * `expandZip` over the same File hits the same frozen zero no matter how long
+ * the real file has since taken to finish writing, and a "Try again" button
+ * wired to it can never once succeed. The only thing that helps is a NEW File
+ * object -- pick or drop it again -- which is exactly what the owner was
+ * doing by hand when he reported having to drop a zip several times.
+ */
+export class ZipEmptyError extends Error {
+  constructor() {
+    super('That file read as empty (0 bytes)')
+    this.name = 'ZipEmptyError'
+  }
+}
+
 export async function expandZip(
   archive: File,
   onProgress?: (p: ZipProgress) => void,
   keep: RegExp = IMAGE,
 ): Promise<ZipResult> {
   // An empty file has a cause of its own, and "format is not recognized"
-  // describes it badly.
-  if (archive.size === 0) throw new Error('That file is empty (0 bytes)')
+  // describes it badly. NOT retried here -- see ZipEmptyError for why
+  // retrying this particular failure against this File is futile.
+  if (archive.size === 0) throw new ZipEmptyError()
   const opened = await openEntries(archive)
   const reader = opened.reader
   try {

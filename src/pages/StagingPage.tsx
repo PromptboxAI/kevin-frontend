@@ -166,6 +166,9 @@ function elapsedLabel(ms: number): string {
   return `${mins}m ${String(total % 60).padStart(2, '0')}s so far`
 }
 
+/** Deletes in flight at once. Six is the house limit -- see removePhotos. */
+const DELETE_CONCURRENCY = 6
+
 export default function StagingPage() {
   const { claimId = '' } = useParams()
   const [search] = useSearchParams()
@@ -183,6 +186,8 @@ export default function StagingPage() {
   const [confirmProcess, setConfirmProcess] = useState(false)
   /** Group keys queued for deletion, awaiting the destructive confirm. */
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
+  /* Photos actually gone, so a long delete counts up instead of just spinning. */
+  const [deleted, setDeleted] = useState(0)
   /** A merge or split about to destroy the adjuster's own words. */
   const [confirmNoteLoss, setConfirmNoteLoss] = useState<
     { kind: 'merge'; count: number } | { kind: 'split'; key: string } | null
@@ -477,23 +482,46 @@ export default function StagingPage() {
 
   /**
    * One DELETE per member photo -- the API deletes photos, not groups, and the
-   * emptied group row stays behind (filtered out above). Sequential so a
-   * partial failure stops rather than firing the rest into a known refusal.
+   * emptied group row stays behind (filtered out above).
+   *
+   * IN WAVES OF SIX, not one at a time. The old loop awaited each delete in
+   * turn, and its reason was good -- stop on a partial failure rather than
+   * fire the rest into a known refusal -- but it priced that guarantee per
+   * photo. Clearing a wrongly-dropped 53-photo batch was 53 round trips, about
+   * a quarter of a minute of a button reading "Deleting..." with nothing else
+   * to say. A wave keeps the guarantee where it matters: if anything in a wave
+   * fails the throw propagates and NO LATER WAVE IS STARTED, so the blast
+   * radius is five extra calls rather than the whole remainder.
+   *
+   * Six is the house limit (upload chunks, the bulk photo promote, the paged
+   * readers). Not higher: 20 concurrent writes against this backend earned
+   * several hundred `502 Server disconnected` on 2026-12-06.
    */
   const removePhotos = useMutation({
     mutationFn: async (keys: string[]) => {
       const ids = keys.flatMap((k) => byKey(k)?.photos.map((p) => p.id) ?? [])
-      for (const id of ids) await deleteStagingPhoto(claimId, id)
+      setDeleted(0)
+      for (let i = 0; i < ids.length; i += DELETE_CONCURRENCY) {
+        const wave = ids.slice(i, i + DELETE_CONCURRENCY)
+        await Promise.all(wave.map((id) => deleteStagingPhoto(claimId, id)))
+        setDeleted(i + wave.length)
+      }
       return ids.length
     },
     onSuccess: (n) => {
       log(`deleted ${n} staged photos`)
       setConfirmDelete(null)
       setSel([])
+      setDeleted(0)
       void session.refetch()
     },
     onError: (error: unknown) => {
       setConfirmDelete(null)
+      /* A wave that throws stops the ones after it, so some photos ARE gone.
+         The count says how many rather than leaving the adjuster to recount. */
+      const got = deleted
+      setDeleted(0)
+      if (got > 0) log(`delete stopped after ${got} photos`)
       if (error instanceof ApiError) {
         log('DELETE FAILED', { status: error.status, detail: error.detail, requestId: error.requestId })
         setConflict(
@@ -1667,7 +1695,7 @@ export default function StagingPage() {
                     onClick={() => removePhotos.mutate(confirmDelete)}
                   >
                     {removePhotos.isPending
-                      ? 'Deleting…'
+                      ? `Deleting… ${fmtInt(deleted)} of ${fmtInt(n)}`
                       : `Delete ${fmtInt(n)} ${n === 1 ? 'photo' : 'photos'}`}
                   </button>
                 </div>
