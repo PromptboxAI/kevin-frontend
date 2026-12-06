@@ -125,6 +125,14 @@ const FLEX_COL = 4
 const ROW_H = { comfortable: 42, compact: 34 }
 const OVERSCAN = 8
 
+/**
+ * Milliseconds of poll interval to buy per loaded page.
+ *
+ * 2,000 puts the grid's refetch at ~30 requests a minute whatever the claim
+ * size -- a quarter of the server's 120/60s. See the rows query.
+ */
+const POLL_MS_PER_PAGE = 2_000
+
 export default function WorksheetPage() {
   const { claimId = '' } = useParams()
   /**
@@ -275,6 +283,8 @@ export default function WorksheetPage() {
    * sync by the effect below rather than being derived twice.
    */
   const pricingRef = useRef(false)
+  /* Pages the grid currently holds: the poll above costs one request each. */
+  const pagesRef = useRef(1)
 
   const claim = useQuery({
     queryKey: ['claim', claimId],
@@ -323,10 +333,34 @@ export default function WorksheetPage() {
      * the totals while every Unit Cost cell stayed empty. The rows are what
      * people read, so the rows have to refresh too.
      *
-     * Ten seconds, not five: this refetches every page loaded so far, and the
-     * summary beside it already updates on the faster clock.
+     * THE INTERVAL SCALES WITH THE CLAIM, because the cost does.
+     *
+     * This refetches EVERY PAGE LOADED SO FAR -- that is the whole point, the
+     * rows are what people read -- so one tick costs one request per loaded
+     * page. At a flat ten seconds that is fine on a 400-line claim (4 pages,
+     * 24 req/min) and fatal on a big one: hansen-contents reached 2,505 items,
+     * 26 pages, **156 requests a minute from this one query**, against a
+     * server limit of 120 per 60s. The grid 429'd, and because the whole
+     * minute's budget was already spent the single Retry-After retry in
+     * api.ts landed inside the same closed window and failed too. The owner
+     * saw "Could not load items. HTTP 429" and had to hit Retry two or three
+     * times to get the worksheet to open at all.
+     *
+     * So the clock is derived from the page count against a budget of about
+     * 30 requests a minute for this query -- a third of the limit, leaving
+     * room for the summary poll, the drawer, and whatever else the adjuster
+     * is doing. 4 pages still ticks at 10s; 26 pages ticks at 52s; nothing
+     * ticks slower than a minute, because at that point the banner and the
+     * totals (which poll on their own cheap single-request clock) are
+     * carrying the "still working" signal anyway.
      */
-    refetchInterval: () => (pricingRef.current ? 10_000 : false),
+    refetchInterval: () => {
+      if (!pricingRef.current) return false
+      /* From a ref, not from `q.state` -- reading the query inside the options
+         object that declares it makes TypeScript lose the generic and the
+         whole file goes `unknown`. Kept current by its own effect below. */
+      return Math.min(60_000, Math.max(10_000, pagesRef.current * POLL_MS_PER_PAGE))
+    },
     refetchIntervalInBackground: false,
     /**
      * LINE 0001 FIRST, then walk toward the newest -- like a spreadsheet.
@@ -374,6 +408,14 @@ export default function WorksheetPage() {
     },
     retryDelay: (count) => Math.min(1000 * 2 ** count, 8000),
   })
+
+  /* The poll above charges one request per loaded page, so it needs the count.
+     Its own effect, not folded into the pricing one below: pages grow when the
+     adjuster scrolls, which is nothing to do with whether pricing is running. */
+  const loadedPages = rows.data?.pages.length ?? 1
+  useEffect(() => {
+    pagesRef.current = Math.max(1, loadedPages)
+  }, [loadedPages])
 
   const queryClient = useQueryClient()
   /* When the last line lands, pull the rows again -- the grid is a separate

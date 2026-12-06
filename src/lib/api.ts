@@ -77,6 +77,11 @@ export function retryUnlessMissing(failureCount: number, error: unknown): boolea
   return failureCount < 3
 }
 
+/** Goes on retrying a throttled read this many times. See `request`. */
+const RATE_LIMIT_RETRIES = 2
+/** Longest Retry-After we will actually sit out, in seconds. */
+const MAX_RETRY_AFTER_S = 60
+
 type Options = Omit<RequestInit, 'body'> & {
   /** JSON body. Omit for multipart -- pass a FormData as `form` instead. */
   json?: unknown
@@ -155,8 +160,24 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
 
   let response = await send()
 
-  if (response.status === 429 && retryOnRateLimit) {
-    const wait = Number(response.headers.get('Retry-After') ?? 1)
+  /*
+   * TWICE, not once. The limit is a fixed 120 requests per 60s across the
+   * whole server, so a single retry is only enough when THIS request is the
+   * thing that blew the budget. It usually is not: the worksheet refetches
+   * every loaded page at once, so a big claim arrives as a burst of twenty-odd
+   * reads that all 429 together and then all retry together, into a window
+   * their own siblings are still filling. The owner saw "Could not load items.
+   * HTTP 429" on a 2,505-line claim and had to press Retry two or three times
+   * to get in -- each press being exactly this, by hand. The poll that caused
+   * the burst now scales with the claim (WorksheetPage), which is the actual
+   * fix; this is the belt to its braces, and costs nothing when nothing is
+   * throttled.
+   */
+  for (let attempt = 0; attempt < RATE_LIMIT_RETRIES; attempt += 1) {
+    if (response.status !== 429 || !retryOnRateLimit) break
+    // Capped: Retry-After is the server's word and a bad one would otherwise
+    // hang the request for as long as it liked.
+    const wait = Math.min(MAX_RETRY_AFTER_S, Number(response.headers.get('Retry-After') ?? 1))
     await new Promise((resolve) => setTimeout(resolve, wait * 1000))
     response = await send()
   }
