@@ -156,6 +156,27 @@ export default function ExportPage() {
   const [error, setError] = useState<string | null>(null)
   /** A successful export that still needs saying -- e.g. no photos linked. */
   const [info, setInfo] = useState<string | null>(null)
+  /**
+   * WHAT THE LAST DIRECT DOWNLOAD PRODUCED -- and the offer to make it
+   * shareable.
+   *
+   * An inventory-only PDF (and both spreadsheets) streams straight to the
+   * browser and creates NO job, so the job card goes on describing whichever
+   * job ran last. Preview a photo packet, then export the inventory, and the
+   * page sits there reading "Preview ready - 94.0 MB - 1,871 photos" under a
+   * button marked Open preview, directly after you downloaded a small
+   * inventory PDF with no photos in it at all. Nothing is broken; the card is
+   * simply answering a question you stopped asking. Reported by the owner,
+   * 2026-12-08.
+   *
+   * Held as the OPTIONS it was built with, so it expires by itself: flip a
+   * toggle and it stops matching, and a line that no longer describes the
+   * selection on screen disappears instead of going stale.
+   */
+  const [directDone, setDirectDone] = useState<{
+    format: Format
+    contents: PdfContents
+  } | null>(null)
 
   /**
    * BACKGROUND EXPORTS (backend bd981ec). Every PDF with photos is built as a
@@ -230,6 +251,9 @@ export default function ExportPage() {
     setBusy(true)
     setError(null)
     setInfo(null)
+    // A job card describes itself; the direct-download line would be arguing
+    // with it.
+    setDirectDone(null)
     try {
       const started = await startExportJob(claimId, {
         format: 'pdf',
@@ -300,10 +324,12 @@ export default function ExportPage() {
     setBusy(true)
     setError(null)
     setInfo(null)
+    setDirectDone(null)
     try {
       // Inventory only (.xlsx, or a PDF without photos): small, so it is still
       // the direct download. Photos never reach here -- see startJob.
       await downloadExport(claimId, format, pdfOptions())
+      setDirectDone({ format, contents: pdfContents })
       void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
       void queryClient.invalidateQueries({ queryKey: ['claims'] })
     } catch (err) {
@@ -639,6 +665,14 @@ export default function ExportPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
             {error ? (
               <span className="k-error">{error}</span>
+            ) : directDone &&
+              directDone.format === format &&
+              directDone.contents === pdfContents ? (
+              <DirectDownloadLine
+                format={format}
+                busy={busy}
+                onShare={() => void startJob(false)}
+              />
             ) : j ? (
               <JobLine
                 claimId={claimId}
@@ -932,6 +966,47 @@ function JobLine({
       {retryable && onRetry ? (
         <button type="button" className="k-btn k-btn--sm" disabled={retryDisabled} onClick={onRetry}>
           Try again
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The line that replaces the job card after a direct download.
+ *
+ * It carries the SHARE offer, which is the point. A share link belongs to an
+ * export job, and this export deliberately made none -- so the one format an
+ * adjuster is most likely to email was also the only one with no link to send
+ * instead of an attachment. That mattered the day a 2,657-link contents PDF
+ * came back from Gmail marked "Virus detected!" and there was nothing to fall
+ * back on.
+ *
+ * The build is NOT done up front. Routing every inventory export through the
+ * queue would trade an instant download for a round trip on the common case,
+ * to mint a link almost nobody asks for; asking costs one more build of a
+ * small document, and only when you want it. The job inherits the same
+ * options, so the shared file is the file you just downloaded.
+ */
+function DirectDownloadLine({
+  format,
+  busy,
+  onShare,
+}: {
+  format: Format
+  busy: boolean
+  onShare: () => void
+}) {
+  const what =
+    format === 'xlsx' ? 'Kevin Inventory .xlsx' : format === 'xactcontents' ? 'XactContents .xlsm' : 'Inventory PDF'
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 12, color: 'var(--k-fg-2)' }}>{what} downloaded</span>
+      {/* PDF only: startExportJob declares `format: 'pdf'`, and the share link
+          is wanted for the document that gets emailed. */}
+      {format === 'pdf' ? (
+        <button type="button" className="k-btn k-btn--sm" disabled={busy} onClick={onShare}>
+          <Icon d={I.link} size={12} /> Create share link
         </button>
       ) : null}
     </div>
