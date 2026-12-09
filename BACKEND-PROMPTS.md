@@ -3411,6 +3411,129 @@ unchanged.*
 
 ---
 
+## 45 — Gmail rejects the contents PDF as a virus, and the cause is the Source Links
+
+**Owner, 2026-12-08:** a 1.5 MB contents PDF for `hansen-contents` could not be
+attached in Gmail — red **"Virus detected!"** on upload. It has happened on
+every attempt since. The adjuster's main way of delivering the document is
+blocked.
+
+### The file is clean. I checked before blaming anything.
+
+`Hansen Contents - Incomplete.pdf`, 1,575,594 bytes, ReportLab, `%PDF-1.4`:
+
+- **no** `/JavaScript`, `/JS`, `/Launch`, `/OpenAction`, `/AA`, `/EmbeddedFile`,
+  `/RichMedia`, `/XFA`, `/SubmitForm`, `/Encrypt` — zero active content
+- no images at all (0 `/DCTDecode`, 0 `/JPXDecode`), 136 Flate streams
+- structurally intact: 2,933 objects against a trailer declaring `/Size 2934`,
+  one `startxref`, clean `%%EOF`
+
+What it does carry is **2,657 `/URI` link annotations across 1,030 distinct
+domains** — one Source Link per priced line — of which **816 domains appear
+exactly once**. That is the long tail of Google Shopping merchants.
+
+### It is domain reputation, not link volume. Measured, not guessed.
+
+Four variants, each **byte-for-byte identical to the original except for the
+link targets** (URLs overwritten with filler of the same byte length, so the
+xref table stays valid and nothing else can account for a difference). The
+owner attached each to Gmail:
+
+| Variant | Links | Domains | Gmail |
+|---|---|---|---|
+| A | 0 | — | **accepted** |
+| B | 2,648 | all but 9 junk-TLD links (`.top`, `.online`, `.live`, `.shop`, `.store`, `.asia`, `.site`) | **rejected** |
+| C | 1,199 | ~32 household names only (Walmart, eBay, Target, Amazon, Home Depot…) | **accepted** |
+| E | 1,199 | every domain, evenly spread through the document | **rejected** |
+
+C and E hold the link **count identical at 1,199** and vary only the domain
+mix. C passes, E fails. So:
+
+- it is **not** the number of links — 1,199 is fine with clean domains;
+- it is **not** the obvious junk TLDs — removing all nine changed nothing;
+- it is **at least one specific domain in the long tail**.
+
+### We cannot screen for it, and that is the important part
+
+I cross-referenced all 1,022 hosts against **211,416** known-bad hosts from
+phishing.army, StevenBlack and OpenPhish: **zero hits**. Whatever Gmail objects
+to lives in Google's own Safe Browsing / reputation data, which we cannot query
+without a Safe Browsing API key and cannot mirror. **A blocklist-based fix
+would therefore be a fix we can never verify**, and the next unlucky merchant
+puts us straight back here.
+
+### The TLD allowlist already in flight is a GOOD change — but it is not this fix
+
+The owner has separately asked for comps to be restricted to `.com`, `.org`,
+`.net`, `.co` and `.us`, because he does not want lines **priced** off weird
+domains. That is his call and a sound one on its own merits: a carrier
+clicking a Source Link and landing on `shinymarch.online` undermines the
+document whatever Gmail thinks. Ship it.
+
+It will not, however, unblock Gmail, and nobody should expect it to:
+
+- On this document the rule removes **15 links across 5 domains** —
+  `ravir.de`, `shop.strayer.edu`, `superarbor.io`,
+  `www.gerrielightingstudio.ca`. A German retailer, a university store and a
+  Canadian lighting shop.
+- Variant E was drawn from a copy with every junk TLD (`.top`, `.online`,
+  `.live`, `.shop`, `.store`, `.site`, `.asia`) **already removed**, leaving
+  only `com/net/co/org/us/de/ca/edu/io`. Gmail rejected it anyway.
+- **980 of the 1,023 domains are `.com`.** The offender is overwhelmingly
+  likely to be one of them, and no TLD rule reaches a `.com`.
+
+One caution worth raising with the owner before it ships: this filters which
+comps the ENGINE may use, not merely which links get printed, so it moves
+prices — and rule 10 has the engine deliberately spanning specialty stores,
+brand-direct storefronts and marketplaces. `.ca`, `.de`, `.io` and `.shop`
+include real brand-direct sellers. A reputation or merchant-quality signal
+would cut closer than the TLD string, if one is available.
+
+### Ask: route every PDF Source Link through one Kevin address
+
+In the PDF only, write the annotation as `https://www.kevin.co/s/<token>` and
+302 to the stored comp URL. The document then carries **one** domain — ours,
+with our reputation — instead of a thousand we do not control. This is the only
+option that survives a domain Google dislikes for reasons invisible to us.
+
+Four things it must get right:
+
+1. **Token → URL lookup server-side. Never `?url=` passthrough.** An open
+   redirect turns kevin.co into a phishing relay and gets *our* domain listed,
+   which is the one failure worse than the one we are fixing.
+2. **Tokens outlive the export file.** The PDF is a legal artifact that lives
+   in the adjuster's and carrier's hands long after the 7-day export expiry. A
+   token that dies with the job turns every old document's links into 404s,
+   which is worse than a stale retailer link (a stale link is fine — the
+   adjuster re-researches; a dead kevin.co link looks like we broke it).
+3. **PDF only.** The `.xlsx` keeps raw comp URLs: XactContents parses that
+   file, and a redirect in a cell a machine reads is a liability, not a help.
+4. **It changes nothing about provenance (rule 10).** One hop, same
+   destination, `manual_source_url` untouched on hand-priced lines.
+
+### Second, smaller ask, worth doing on its own merits
+
+A PDF option to render Source Link as **plain text** (merchant name, no
+annotation). Variant A proves it sails through any scanner, and it is the
+natural fallback for anyone emailing into a stricter gateway than Gmail.
+
+### Not asked for, but noticed
+
+The comp engine is citing domains like `shinymarch.online`, `rcdrone.top`,
+`bookpop.shop` and `talkshop.live` as the provenance for a carrier-facing
+price. Gmail aside, a carrier clicking a Source Link and landing on a no-name
+dropshipper undermines the document. Worth a conversation separately from this
+bug.
+
+### Shipped on the frontend meanwhile (8a84240)
+
+An inventory-only PDF streams straight to the browser and creates no export
+job, so the one format most likely to be emailed was also the only one with no
+share link to send instead of an attachment. There is now a **Create share
+link** button after a direct download, which starts the equivalent job on
+demand. That is the owner's working delivery path until this lands — it is a
+workaround, not the fix.
+
 ## 44 — Compact line numbers, but only before the first export
 
 **Owner, 2026-12-06, looking at the worksheet:** the `#` column jumps
