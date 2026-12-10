@@ -179,6 +179,51 @@ const DELETE_RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 /** Attempts per photo, the first included. */
 const DELETE_ATTEMPTS = 3
 
+/**
+ * Run `job` over every item, DELETE_CONCURRENCY at a time, and report how many
+ * never succeeded. Shared by the two bulk actions on this page because they
+ * had drifted into opposite failures: Delete stopped the entire batch at the
+ * first hiccup, while Exclude fired one request PER SET simultaneously from a
+ * bare `for` loop -- 274 concurrent writes against a backend that produced
+ * several hundred `502 Server disconnected` at 20, and a 120-request-a-minute
+ * rate limit it cleared in about three seconds.
+ *
+ * Per item: `404` is success (the end state is "this is not here", and a
+ * retry that re-sends already-dead ids is how the Delete loop fed itself),
+ * transient statuses retry with backoff, and a real refusal still throws so
+ * the caller can stop and say why.
+ */
+async function runStagingWaves<T>(
+  items: T[],
+  job: (item: T) => Promise<unknown>,
+  onProgress: (done: number) => void,
+): Promise<number> {
+  let stuck = 0
+  const attempt = async (item: T) => {
+    for (let tries = 1; ; tries += 1) {
+      try {
+        await job(item)
+        return
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return
+        const transient = !(err instanceof ApiError) || DELETE_RETRY_STATUS.has(err.status)
+        if (!transient) throw err
+        if (tries >= DELETE_ATTEMPTS) {
+          stuck += 1
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 400 * tries))
+      }
+    }
+  }
+  for (let i = 0; i < items.length; i += DELETE_CONCURRENCY) {
+    const wave = items.slice(i, i + DELETE_CONCURRENCY)
+    await Promise.all(wave.map(attempt))
+    onProgress(i + wave.length)
+  }
+  return stuck
+}
+
 export default function StagingPage() {
   const { claimId = '' } = useParams()
   const [search] = useSearchParams()
@@ -482,6 +527,56 @@ export default function StagingPage() {
     onError: fail('other', 'Exclude'),
   })
 
+  /**
+   * Exclude a whole selection -- the bulk sibling of `reclassify`.
+   *
+   * The selection bar used to call `reclassify.mutate` inside a `for` loop, so
+   * excluding 274 sets opened 274 writes at once and each response called
+   * `applySession` with a snapshot from a different moment, the last one
+   * landing wins. It also cleared the selection immediately, while the
+   * requests were still in flight, so there was nothing left to retry with.
+   *
+   * Six at a time, ONE refetch at the end, and the selection is held until the
+   * run finishes.
+   */
+  const excludeSets = useMutation({
+    mutationFn: async (keys: string[]) => {
+      setDeleted(0)
+      setDeleteTotal(keys.length)
+      const stuck = await runStagingWaves(
+        keys,
+        (key) => reclassifyGroup(claimId, key, 'context'),
+        setDeleted,
+      )
+      return { asked: keys.length, stuck }
+    },
+    onSuccess: ({ asked, stuck }) => {
+      log(`excluded ${asked - stuck} of ${asked} sets`)
+      setSel([])
+      setDeleted(0)
+      setDeleteTotal(0)
+      if (stuck > 0) {
+        setConflict(
+          `${fmtInt(stuck)} of ${fmtInt(asked)} sets would not exclude after ${DELETE_ATTEMPTS} tries. ` +
+            `The rest are excluded. The ones still marked as items can be selected and excluded again.`,
+        )
+      }
+      void session.refetch()
+    },
+    onError: (error: unknown) => {
+      const got = deleted
+      setDeleted(0)
+      setDeleteTotal(0)
+      if (got > 0) log(`exclude stopped after ${got} sets`)
+      setConflict(
+        error instanceof ApiError
+          ? `Exclude failed — HTTP ${error.status}: ${error.message422}`
+          : 'Exclude failed.',
+      )
+      void session.refetch()
+    },
+  })
+
   const note = useMutation({
     mutationFn: ({ key, text }: { key: string; text: string | null }) =>
       setGroupNote(claimId, key, text),
@@ -528,29 +623,11 @@ export default function StagingPage() {
       setDeleted(0)
       setDeleteTotal(ids.length)
       /** Photos that survived every attempt, reported rather than swallowed. */
-      let stuck = 0
-      const kill = async (id: number) => {
-        for (let attempt = 1; ; attempt += 1) {
-          try {
-            await deleteStagingPhoto(claimId, id)
-            return
-          } catch (err) {
-            if (err instanceof ApiError && err.status === 404) return
-            const transient = !(err instanceof ApiError) || DELETE_RETRY_STATUS.has(err.status)
-            if (!transient) throw err
-            if (attempt >= DELETE_ATTEMPTS) {
-              stuck += 1
-              return
-            }
-            await new Promise((resolve) => setTimeout(resolve, 400 * attempt))
-          }
-        }
-      }
-      for (let i = 0; i < ids.length; i += DELETE_CONCURRENCY) {
-        const wave = ids.slice(i, i + DELETE_CONCURRENCY)
-        await Promise.all(wave.map(kill))
-        setDeleted(i + wave.length)
-      }
+      const stuck = await runStagingWaves(
+        ids,
+        (id) => deleteStagingPhoto(claimId, id),
+        setDeleted,
+      )
       return { asked: ids.length, stuck }
     },
     onSuccess: ({ asked, stuck }) => {
@@ -667,7 +744,8 @@ export default function StagingPage() {
     split.isPending ||
     process.isPending ||
     reclassify.isPending ||
-    removePhotos.isPending
+    removePhotos.isPending ||
+    excludeSets.isPending
   const selCount = sel.length + selPhotos.length
   const clustering =
     cluster.isPending || remainder.isPending || awaitingSets || data?.status === 'clustering'
@@ -1552,13 +1630,13 @@ export default function StagingPage() {
             className="k-selbar-b"
             disabled={busy || sel.length === 0}
             onClick={() => {
-              for (const key of sel) {
-                if (byKey(key)?.kind === 'item') reclassify.mutate({ key, kind: 'context' })
-              }
-              setSel([])
+              const keys = sel.filter((key) => byKey(key)?.kind === 'item')
+              if (keys.length) excludeSets.mutate(keys)
             }}
           >
-            Exclude
+            {excludeSets.isPending
+              ? `Excluding… ${fmtInt(deleted)} of ${fmtInt(deleteTotal)}`
+              : 'Exclude'}
           </button>
           <button
             type="button"

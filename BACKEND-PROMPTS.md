@@ -3449,6 +3449,32 @@ that property alone would have prevented the loop above.
 the UI always deletes whole sets, and the client currently expands sets to
 member ids only because the API counts in photos.
 
+### And the same for reclassify — this one is worse
+
+**Owner, 2026-12-10: “we need to allow bulk delete, bulk merge etc.”** Taking
+the staging bulk actions in turn:
+
+| Action | Today | |
+|---|---|---|
+| **Merge** | `POST /staging/groups/merge` takes `group_keys` | already bulk, nothing needed |
+| **Delete** | one `DELETE` per photo | ask above |
+| **Exclude** | one `PATCH /staging/groups/{key}` per set | **ask below** |
+| Set note | one `PATCH .../note` per set | per-set by nature, fine |
+
+Exclude was the sharper bug. The selection bar fired `reclassifyGroup` from a
+bare `for` loop with no await and no throttle, so excluding 274 sets opened
+**274 simultaneous** `PATCH`es — against a service that returned several
+hundred `502 Server disconnected` at a concurrency of 20, and whose rate limit
+is 120 requests a minute, cleared in about three seconds. Each response also
+re-applied the whole session from a different moment, last one landing wins.
+Now throttled to six with the delete's retry rules; it wants the same endpoint
+treatment:
+
+`PATCH /v1/claims/{id}/staging/groups` taking `{group_keys: [...], kind}`.
+
+Both asks are the same shape and could ship together: a selector, a tolerant
+server-side loop, and a `{changed, skipped}` count back.
+
 ### Not in scope
 
 Staging deletes are pre-processing and are NOT the "excluded, never deleted"
