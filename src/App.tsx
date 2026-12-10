@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import RequireAuth from './components/RequireAuth'
 import ScrollToTop from './components/ScrollToTop'
+import RouteErrorBoundary from './components/RouteErrorBoundary'
 import { AuthProvider } from './lib/auth'
 import RootRoute from './components/RootRoute'
 import PricingPage from './pages/PricingPage'
@@ -184,6 +185,18 @@ export default function App() {
       {/* A SPA keeps the scroll offset across a route change, so a footer link
           opened the next page halfway down. */}
       <ScrollToTop />
+      {/* The net under every route. lib/lazy-route.ts spends a retry and
+          one reload on a chunk that lost the deploy-swap race, then
+          rethrows -- and before this there was no error boundary anywhere
+          in src/, so that rethrow unmounted the tree and the page went
+          white with one TypeError in the console. Inside AuthProvider so
+          the providers survive the error, and keyed on the path so
+          navigating away clears it.
+
+          (Not re-indented, same as the Suspense boundary above: this file
+          is shared, and 400 lines of whitespace would bury every other
+          session's diff.) */}
+      <RouteErrorBoundary>
       <Routes>
         {/* PUBLIC. `/` is the marketing site for visitors and a redirect to
             the app for anyone signed in -- ad traffic must not land on a
@@ -588,6 +601,7 @@ export default function App() {
 
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      </RouteErrorBoundary>
     </AuthProvider>
     </Suspense>
   )

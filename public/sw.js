@@ -47,6 +47,56 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+/**
+ * One retry for a build asset, then give up and answer honestly.
+ *
+ * Deliberately NOT a loop and not a long backoff: a chunk that is genuinely
+ * gone must still fail, and fail quickly, so lib/lazy-route.ts can escalate to
+ * its one reload and RouteErrorBoundary can offer the button. This only buys
+ * back the request that lost a race it should have won.
+ *
+ * A failing asset is never cached, on either attempt -- a 404 stored under a
+ * hashed name would outlive the deploy that caused it.
+ */
+const ASSET_RETRY_AFTER_MS = 400
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function fetchAssetWithOneRetry(request) {
+  let first
+  try {
+    first = await fetch(request)
+  } catch {
+    // Network rejected outright (offline, connection dropped mid-deploy).
+    await wait(ASSET_RETRY_AFTER_MS)
+    // May reject again; respondWith then surfaces a network error, exactly as
+    // it did before this retry existed.
+    return fetch(request, { cache: 'reload' })
+  }
+
+  if (first.ok) {
+    const copy = first.clone()
+    caches.open(CACHE).then((cache) => cache.put(request, copy))
+    return first
+  }
+
+  await wait(ASSET_RETRY_AFTER_MS)
+  try {
+    const second = await fetch(request, { cache: 'reload' })
+    if (second.ok) {
+      const copy = second.clone()
+      caches.open(CACHE).then((cache) => cache.put(request, copy))
+      return second
+    }
+    return second
+  } catch {
+    // Keep the first, real answer rather than inventing one.
+    return first
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request
 
@@ -113,22 +163,35 @@ self.addEventListener('fetch', (event) => {
   }
 
   /**
-   * Hashed build assets: cache first.
+   * Hashed build assets: cache first, then network with ONE retry.
    *
    * Vite fingerprints these, so a given URL's bytes never change -- serving
    * from cache cannot go stale, and a new build simply requests new names.
+   *
+   * The retry is for the deploy-swap window. A tab holding the previous build
+   * asks for that build's asset names while the edge has already moved to the
+   * new deployment, and for a moment the name answers 404 even though the file
+   * is really there -- on 2026-12-03 a blank /claims/{id}/processing was
+   * traced to exactly that, with a plain fetch of the same chunk returning 200
+   * moments later.
+   *
+   * Retrying HERE and not only in the page is what covers the stylesheet. The
+   * page can retry a dynamic import (lib/lazy-route.ts does), but a <link rel
+   * =stylesheet> that fails has no such hook: it stays in document.styleSheets
+   * with cssRules.length === 0 and the screen renders unstyled, which is the
+   * second symptom from that same report. One retry at the fetch layer covers
+   * every asset kind, scripts and stylesheets alike.
+   *
+   * `cache: 'reload'` on the retry, because the first answer was a 404 and
+   * vercel.json puts `immutable, max-age=31536000` on everything under
+   * /assets/. If that header reaches the 404 as well, re-requesting normally
+   * would be answered from the browser's own HTTP cache for a year and this
+   * retry would be theatre. Bypassing the HTTP cache costs nothing on a path
+   * that is already failing, so it is not worth leaving to chance.
    */
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(request).then(
-        (hit) =>
-          hit ||
-          fetch(request).then((response) => {
-            const copy = response.clone()
-            if (response.ok) caches.open(CACHE).then((cache) => cache.put(request, copy))
-            return response
-          }),
-      ),
+      caches.match(request).then((hit) => hit || fetchAssetWithOneRetry(request)),
     )
     return
   }
