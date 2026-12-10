@@ -3411,6 +3411,50 @@ unchanged.*
 
 ---
 
+## 46 — Staging has no bulk photo delete, and one photo per request does not scale
+
+**Owner, 2026-12-10, from a live session.** Clearing a 470-set staging batch
+(512 photos) means 512 calls to
+`DELETE /v1/claims/{id}/staging/photos/{photo_id}`. The client runs six at a
+time — the house limit, since 20 concurrent writes earned several hundred
+`502 Server disconnected` on 2026-12-06 — so that is ~85 sequential waves and
+one to two minutes of a modal the adjuster must not close.
+
+It also made a service wobble expensive. While the API was accepting
+connections without answering them earlier that day, one timeout killed the
+whole run, the dialog closed, and the grid still listed every photo. The
+adjuster pressed Delete again, the second run re-sent ids that were already
+gone, took a `404` on its first wave and stopped too. Ten sets a click, for as
+long as anyone was willing to keep clicking.
+
+**The frontend half is fixed and shipped** — `404` counts as success,
+transient statuses retry, a real refusal still stops, both outcomes refetch,
+and the modal now carries a determinate bar with the per-photo cost stated.
+That makes it correct. It does not make it fast.
+
+### Ask
+
+`DELETE /v1/claims/{id}/staging/photos` taking `{photo_ids: [...]}`, shaped
+like the two bulk endpoints that already exist:
+
+- `PATCH /v1/claim_items/assign-room` takes 1–20,000 ids all-or-nothing
+- `DELETE /v1/claim_items` takes `item_ids` 1–500 and skips unowned ids
+
+Prefer the second's tolerance: **skip ids that are already gone or not in this
+session rather than failing the call**, and return `{deleted, skipped}`. A
+delete whose goal state is "these photos are not here" should be idempotent —
+that property alone would have prevented the loop above.
+
+`group_keys: [...]` as an alternative selector would be better still, since
+the UI always deletes whole sets, and the client currently expands sets to
+member ids only because the API counts in photos.
+
+### Not in scope
+
+Staging deletes are pre-processing and are NOT the "excluded, never deleted"
+rule (rule 22) — `delete_staging_photo`'s own docstring makes that distinction
+correctly. Nothing here asks to delete promoted evidence.
+
 ## 45 — Gmail rejects the contents PDF as a virus, and the cause is the Source Links
 
 **Owner, 2026-12-08:** a 1.5 MB contents PDF for `hansen-contents` could not be

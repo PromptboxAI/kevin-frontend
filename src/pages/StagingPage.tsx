@@ -168,6 +168,16 @@ function elapsedLabel(ms: number): string {
 
 /** Deletes in flight at once. Six is the house limit -- see removePhotos. */
 const DELETE_CONCURRENCY = 6
+/**
+ * Statuses worth another go rather than abandoning the batch. Concurrent
+ * writes against this backend produce the odd `502 Server disconnected`, and
+ * on 2026-12-10 the service spent several minutes accepting connections
+ * without answering them -- during which one unlucky photo killed a 470-set
+ * delete and the dialog closed with the grid unchanged.
+ */
+const DELETE_RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
+/** Attempts per photo, the first included. */
+const DELETE_ATTEMPTS = 3
 
 export default function StagingPage() {
   const { claimId = '' } = useParams()
@@ -188,6 +198,8 @@ export default function StagingPage() {
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
   /* Photos actually gone, so a long delete counts up instead of just spinning. */
   const [deleted, setDeleted] = useState(0)
+  /** Denominator for that count, so the bar can be determinate. */
+  const [deleteTotal, setDeleteTotal] = useState(0)
   /** A merge or split about to destroy the adjuster's own words. */
   const [confirmNoteLoss, setConfirmNoteLoss] = useState<
     { kind: 'merge'; count: number } | { kind: 'split'; key: string } | null
@@ -489,38 +501,80 @@ export default function StagingPage() {
    * fire the rest into a known refusal -- but it priced that guarantee per
    * photo. Clearing a wrongly-dropped 53-photo batch was 53 round trips, about
    * a quarter of a minute of a button reading "Deleting..." with nothing else
-   * to say. A wave keeps the guarantee where it matters: if anything in a wave
-   * fails the throw propagates and NO LATER WAVE IS STARTED, so the blast
-   * radius is five extra calls rather than the whole remainder.
+   * to say.
    *
    * Six is the house limit (upload chunks, the bulk photo promote, the paged
    * readers). Not higher: 20 concurrent writes against this backend earned
    * several hundred `502 Server disconnected` on 2026-12-06.
+   *
+   * ONE BAD PHOTO NO LONGER ENDS THE BATCH, and that reversal is the whole
+   * point of this mutation's second draft. The first stopped at the first
+   * throw on purpose -- "don't fire the rest into a known refusal" -- but it
+   * could not tell a refusal from a hiccup, and at 470 sets a hiccup is
+   * near-certain. Measured on 2026-12-10: a 460-set delete moved ten sets and
+   * stopped, the dialog closed, the grid still showed every photo, so the
+   * adjuster pressed Delete again -- which re-sent ids that were already gone,
+   * took a 404 on the first wave, and stopped again. Ten sets a click, for as
+   * long as anyone was willing to keep clicking.
+   *
+   * So each photo is judged on its own:
+   *   404        -- already gone, which IS the goal. Counts as done.
+   *   transient  -- retried with a short backoff, then left for the summary.
+   *   anything else (401/403/409/422) -- a real refusal, and it still throws.
    */
   const removePhotos = useMutation({
     mutationFn: async (keys: string[]) => {
       const ids = keys.flatMap((k) => byKey(k)?.photos.map((p) => p.id) ?? [])
       setDeleted(0)
+      setDeleteTotal(ids.length)
+      /** Photos that survived every attempt, reported rather than swallowed. */
+      let stuck = 0
+      const kill = async (id: number) => {
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            await deleteStagingPhoto(claimId, id)
+            return
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 404) return
+            const transient = !(err instanceof ApiError) || DELETE_RETRY_STATUS.has(err.status)
+            if (!transient) throw err
+            if (attempt >= DELETE_ATTEMPTS) {
+              stuck += 1
+              return
+            }
+            await new Promise((resolve) => setTimeout(resolve, 400 * attempt))
+          }
+        }
+      }
       for (let i = 0; i < ids.length; i += DELETE_CONCURRENCY) {
         const wave = ids.slice(i, i + DELETE_CONCURRENCY)
-        await Promise.all(wave.map((id) => deleteStagingPhoto(claimId, id)))
+        await Promise.all(wave.map(kill))
         setDeleted(i + wave.length)
       }
-      return ids.length
+      return { asked: ids.length, stuck }
     },
-    onSuccess: (n) => {
-      log(`deleted ${n} staged photos`)
+    onSuccess: ({ asked, stuck }) => {
+      log(`deleted ${asked - stuck} of ${asked} staged photos`)
       setConfirmDelete(null)
       setSel([])
       setDeleted(0)
+      setDeleteTotal(0)
+      if (stuck > 0) {
+        setConflict(
+          `${fmtInt(stuck)} of ${fmtInt(asked)} photos would not delete after ${DELETE_ATTEMPTS} tries. ` +
+            `The rest are gone. Select the ones still showing and try again.`,
+        )
+      }
       void session.refetch()
     },
     onError: (error: unknown) => {
       setConfirmDelete(null)
-      /* A wave that throws stops the ones after it, so some photos ARE gone.
-         The count says how many rather than leaving the adjuster to recount. */
+      /* Some photos ARE gone. The count says how many rather than leaving the
+         adjuster to recount -- and the refetch is unconditional, because a
+         stale grid after a failed delete is what caused the repeat-clicking. */
       const got = deleted
       setDeleted(0)
+      setDeleteTotal(0)
       if (got > 0) log(`delete stopped after ${got} photos`)
       if (error instanceof ApiError) {
         log('DELETE FAILED', { status: error.status, detail: error.detail, requestId: error.requestId })
@@ -529,10 +583,10 @@ export default function StagingPage() {
             ? deleteConflictCopy(error.detail)
             : `Delete failed — HTTP ${error.status}: ${error.message422}`,
         )
-        void session.refetch()
-        return
+      } else {
+        setConflict('Delete failed.')
       }
-      setConflict('Delete failed.')
+      void session.refetch()
     },
   })
 
@@ -1651,8 +1705,14 @@ export default function StagingPage() {
         (() => {
           const sets = confirmDelete.map(byKey).filter(Boolean) as StagingGroup[]
           const n = sets.reduce((a, g) => a + g.photos.length, 0)
+          /* Every way out is withdrawn while the deletes run. A backdrop click
+             used to hide the only progress there is, which left the adjuster
+             exactly where this started: watching nothing happen. */
+          const dismiss = () => {
+            if (!removePhotos.isPending) setConfirmDelete(null)
+          }
           return (
-            <div className="k-stage-noteover" onClick={() => setConfirmDelete(null)}>
+            <div className="k-stage-noteover" onClick={dismiss}>
               <div className="k-notemodal" onClick={(e) => e.stopPropagation()}>
                 <div className="k-notemodal-hd">
                   <div>
@@ -1667,7 +1727,8 @@ export default function StagingPage() {
                     type="button"
                     className="k-icon-btn"
                     aria-label="Close"
-                    onClick={() => setConfirmDelete(null)}
+                    disabled={removePhotos.isPending}
+                    onClick={dismiss}
                   >
                     <Icon d={I.close} size={15} />
                   </button>
@@ -1678,13 +1739,40 @@ export default function StagingPage() {
                     cannot be undone. To keep the photos but leave them out of the run, use{' '}
                     <strong style={{ color: 'var(--k-fg-2)' }}>Exclude</strong> instead.
                   </p>
+                  {/* A determinate bar, because this is the one long-running
+                      action in the app with an exact denominator -- and because
+                      a count alone, on a button, read as frozen to the one
+                      person who has deleted 400 photos at once. */}
+                  {removePhotos.isPending ? (
+                    <div style={{ marginTop: 14 }} role="status" aria-live="polite">
+                      <div className="k-progress" style={{ width: '100%' }}>
+                        <span
+                          className="k-progress-bar k-progress-bar--live"
+                          style={{
+                            width: `${Math.round((deleted / Math.max(1, deleteTotal || n)) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <p
+                        className="k-mono"
+                        style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--k-fg-2)' }}
+                      >
+                        {fmtInt(deleted)} of {fmtInt(deleteTotal || n)} deleted
+                      </p>
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--k-fg-3)' }}>
+                        Each photo is a separate request, so a large batch takes a minute or two.
+                        Leave this open — it keeps going.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="k-notemodal-ft">
                   <div style={{ flex: 1 }} />
                   <button
                     type="button"
                     className="k-btn k-btn--ghost"
-                    onClick={() => setConfirmDelete(null)}
+                    disabled={removePhotos.isPending}
+                    onClick={dismiss}
                   >
                     Keep them
                   </button>
