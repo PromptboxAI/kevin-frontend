@@ -3411,6 +3411,91 @@ unchanged.*
 
 ---
 
+## 47 — FOR REVIEW: the API stalls completely for 60–90s, and the shape of it points at the shared HTTP/2 DB connection
+
+**Owner, 2026-12-11: “send over to the backend for review.”** This is a
+diagnosis to check, not a change to make. Three episodes on 2026-12-10–11, each
+the same: the service accepts connections and answers nothing — including
+`/v1/status` and `/healthz`, which take no token — then recovers on its own.
+Measured from outside during one: **2 of 6 requests timed out at 25s, one took
+20s, three took under 0.3s.** It stalled a claims dashboard, an exports list,
+and twice wedged a run of 695 writes.
+
+### The chain, as the code reads
+
+1. **One process.** `railway.toml` starts `uvicorn main:app` with no
+   `--workers`.
+2. **Almost nothing is async.** 105 of 113 routed handlers are sync `def`, so
+   they run in anyio's thread pool — **40 threads**, never resized. That is the
+   entire concurrency budget of the API.
+3. **All 40 share one DB client.** `database.py` builds a single module-level
+   Supabase client at import; `requirements.txt` pins `httpx[http2]`, so DB
+   traffic multiplexes over a shared HTTP/2 connection.
+4. **That client has no timeout.** `DEFAULT_POSTGREST_CLIENT_TIMEOUT` is **120
+   seconds** and nothing overrides it.
+
+Wedge the shared connection and threads pile up behind it at 120s apiece; the
+pool drains; every endpoint stalls, authenticated or not, because the pool is
+shared. It clears when the streams finally die. That is the observed shape.
+
+### Why the HTTP/2 connection specifically
+
+From `/v1/admin/errors`, on a live claim:
+
+```
+12-09 19:20  /v1/claims/68-sweetgum-ln/staging
+httpx.LocalProtocolError: Invalid input ConnectionInputs.RECV_HEADERS
+                          in state ConnectionState.CLOSED
+```
+
+That is the h2 state machine refusing a response on a connection it already
+considers closed — one HTTP/2 connection used from many threads. Not new
+either: `services/http_retry.py` documents the same family (GOAWAY /
+`RemoteProtocolError`) costing “5-7% of photo downloads under parallel load”.
+
+**And that retry layer does not cover this error.** `_DROPPED` is
+`RemoteProtocolError`, `ReadError`, `WriteError`, `ConnectError`,
+`ConnectTimeout`. `LocalProtocolError` is absent, so it is not retried even on
+a GET, where a resend is safe by that module's own reasoning.
+
+### What was ruled out, by measurement
+
+- **Not raw concurrency.** 12 simultaneous `/v1/status` calls: worst 0.27s, no
+  `pre` span at all, i.e. zero thread-pool queuing.
+- **Not missing indexes.** `claim_items_claim_id_idx`, `staging_photos_session_idx`
+  and the rest are present. (An earlier claim of mine that they were missing was
+  a bad grep; it is wrong, ignore it.)
+- **Not export alone, but export is a real second problem.** `GET
+  /claims/{id}/export` is a sync handler that builds the file **in-process**.
+  Measured with `Server-Timing` on two claims (22 items, 388 items), separating
+  `db` from `app`: PDF CPU is **~2.3 ms/item**, so a 2,785-item claim is about
+  **7.5 seconds of GIL-held pure-Python CPU** in the only process the API has.
+  Every other request waits behind it. Too small to explain 90s, too large to
+  leave in the request path.
+
+### Not proven
+
+No stall was caught live with instrumentation. A timeout is not an unhandled
+exception, so the three episodes left nothing in the error log; the h2 error
+above is from 12-09. The link from that error to those stalls is **inference**
+— consistent with every symptom, not directly observed. Worth confirming before
+anyone rewrites much.
+
+### Suggested order, cheapest first
+
+1. **An explicit timeout on the Supabase client** (10-15s). One wedged call
+   costs a thread 120s today. Smallest change, biggest cut in blast radius.
+2. **HTTP/1.1 for the DB client**, or a client per thread. Removes the shared
+   state machine behind both this error and the documented GOAWAY incident.
+3. **Add `LocalProtocolError`** to the retryable set for idempotent requests.
+4. **More than one uvicorn worker.** One process means one bad connection is a
+   total outage rather than partial degradation.
+5. **Move PDF/xlsx generation to the worker**, which already exists.
+
+`CAPACITY-PLAN.md` covers the worker pipeline and the SerpApi quota thoroughly
+and says nothing about the web tier — and notes that no concurrent-user run has
+ever been performed. This is the gap it did not cover.
+
 ## 46 — Staging has no bulk photo delete, and one photo per request does not scale
 
 **Owner, 2026-12-10, from a live session.** Clearing a 470-set staging batch
