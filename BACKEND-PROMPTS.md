@@ -3411,6 +3411,58 @@ unchanged.*
 
 ---
 
+## 48 — There is no way to delete a claim photo once its batch has been processed, and unpriced photos pile up
+
+**Owner, 2026-12-11:** “if I select all images that didn't price, for whatever
+reason, why can't I delete them to clean up my photos section?” On
+`hansen-contents` that is **427 photos** backing no line item.
+
+He cannot, and after building the bulk control I can say exactly why: **the API
+has no endpoint for it.** The only two photo deletes are
+
+- `DELETE /claim_items/{row_id}/photos` — detaches from a row, keeps the photo
+- `DELETE /claims/{claim_id}/staging/photos/{photo_id}` — deletes a STAGED photo
+
+Once a staging session reaches `processed`, its photos are reachable by
+neither. The frontend now offers **Delete N photos** on the Photos tab
+(da27de1), correctly scoped to the current unprocessed session — and on this
+claim it is hidden for all 427, because every one of them is past that point.
+The control is right; there is simply nothing behind it for these.
+
+### This is NOT the rule 22 case, and `delete_staging_photo`'s own docstring says so
+
+> **This is not the “excluded, never deleted” rule.** That rule governs
+> PROCESSED evidence: once a photo has been clustered, confirmed and
+> **promoted onto a line item** it is part of the claim record…
+
+The line is drawn at **promotion**, not at processing. These 427 were never
+promoted — `item_id` is null. They are context shots, duplicates, blurry
+frames and barcode close-ups of something already counted: by rule 1 most
+photos on a claim never become items. Nothing on the worksheet cites them, and
+no export references them. Keeping them is not defensibility, it is clutter
+the adjuster is asking to clear, and rule 15 says it is the customer's data.
+
+### Ask
+
+`DELETE /v1/claims/{id}/photos/{photo_id}`, refusing with 409 when the photo
+backs a line item (`item_id` not null) — that refusal IS rule 22, enforced
+server-side where it belongs rather than inferred by the client from session
+status.
+
+Bulk selector alongside it, same shape as ask 46 so all three land together:
+`{photo_ids: [...]}`, skip what is already gone, return `{deleted, skipped,
+refused}` with `refused` naming the ones that back lines.
+
+Storage matters here too: at 4.2 MB a capture (`STORAGE_AVG_PHOTO_MB`) those
+427 are about **1.8 GB** on one claim, against Pro's 500 GB pool. An adjuster
+who cannot delete anything pays for every context shot forever.
+
+### Interim
+
+`INTERACTIONS.md` row 665 has long listed `DELETE /v1/claims/:id/photos/:photoId`
+as planned (🔌). This is that row, with a measured reason and the rule-22
+boundary drawn where the backend already draws it.
+
 ## 47 — FOR REVIEW: the API stalls completely for 60–90s, and the shape of it points at the shared HTTP/2 DB connection
 
 **Owner, 2026-12-11: “send over to the backend for review.”** This is a
