@@ -11,6 +11,7 @@ import { I, Icon } from '../components/Icon'
 import ReceiptPdfTile from '../components/ReceiptPdfTile'
 import { isPdfUrl } from '../lib/receipt-rules'
 import { ApiError, api, retryUnlessMissing } from '../lib/api'
+import { BULK_ATTEMPTS, runBulkWaves } from '../lib/bulk-waves'
 import { attachItemPhotos, detachItemPhotos } from '../lib/evidence'
 import { createBlankRow, createBlankRows } from '../lib/mutations'
 import { deleteStagingPhoto, getStaging, reclassifyGroup } from '../lib/staging'
@@ -347,6 +348,61 @@ export default function PhotosPage() {
    */
   const [promoting, setPromoting] = useState<{ done: number; total: number } | null>(null)
   const [promoteNote, setPromoteNote] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{ done: number; total: number } | null>(null)
+  const [armDeleteMany, setArmDeleteMany] = useState(false)
+
+  /**
+   * Delete the selected photos outright.
+   *
+   * WHY IT EXISTS (owner, 2026-12-11): "if I select all images that didn't
+   * price, why can't I delete them to clean up my photos section?" He could
+   * not because nothing was wired -- the bar offered Clear and Make N line
+   * items and no third verb -- while the detail panel has always deleted ONE
+   * staged photo at a time. At 427 photos that is not an answer.
+   *
+   * Through `runBulkWaves`, so it inherits what the staging bulk actions had
+   * to learn the hard way: six in flight, `404` counts as done, transient
+   * statuses retry, a real refusal stops the run and says why, and the counts
+   * are reported rather than implied.
+   */
+  const deleteMany = useMutation({
+    mutationFn: async (chosenPhotos: ClaimPhoto[]) => {
+      setPromoteNote(null)
+      setDeleting({ done: 0, total: chosenPhotos.length })
+      const stuck = await runBulkWaves(
+        chosenPhotos,
+        (p) => deleteStagingPhoto(claimId, p.photo_id),
+        (done) => setDeleting({ done, total: chosenPhotos.length }),
+      )
+      return { asked: chosenPhotos.length, stuck }
+    },
+    onSuccess: ({ asked, stuck }) => {
+      setPicked(new Set())
+      setArmDeleteMany(false)
+      setDeleting(null)
+      setPromoteNote(
+        stuck > 0
+          ? `Deleted ${fmtInt(asked - stuck)} of ${fmtInt(asked)} photos. ${fmtInt(stuck)} would not delete after ${BULK_ATTEMPTS} tries — select those and try again.`
+          : `Deleted ${fmtInt(asked)} photo${asked === 1 ? '' : 's'}.`,
+      )
+      void queryClient.invalidateQueries({ queryKey: ['claim-photos', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['staging', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
+    },
+    onError: (e: unknown) => {
+      setArmDeleteMany(false)
+      setDeleting(null)
+      setPromoteNote(
+        e instanceof ApiError && e.status === 409
+          ? deleteConflictCopy(e.detail)
+          : 'Could not delete those photos. Some may already be gone — reload to see what is left.',
+      )
+      /* Unconditional: a half-finished delete over a stale grid is what had
+         the owner pressing the button again on staging. */
+      void queryClient.invalidateQueries({ queryKey: ['claim-photos', claimId] })
+      void queryClient.invalidateQueries({ queryKey: ['staging', claimId] })
+    },
+  })
 
   const promoteMany = useMutation({
     mutationFn: async (chosen: ClaimPhoto[]) => {
@@ -454,6 +510,37 @@ export default function PhotosPage() {
     [selectable, picked],
   )
   const allPicked = selectable.length > 0 && chosen.length === selectable.length
+
+  /**
+   * WHICH OF THE SELECTED CAN ACTUALLY BE DELETED.
+   *
+   * Same test the detail panel applies to its own Delete button, lifted to the
+   * selection: the photo belongs to the CURRENT staging session and that
+   * session has not been processed. `deleteStagingPhoto` is the only removal
+   * the API offers, and it only reaches a staged photo.
+   *
+   * Everything else selected stays -- a promoted photo has no delete endpoint
+   * at all and must not (rule 22: in a property claim evidence is excluded
+   * from the worksheet, never destroyed), and a photo from a session that has
+   * already run is past the point where staging can act on it. The bar says
+   * how many are in that position rather than quietly deleting fewer than the
+   * number on the button.
+   *
+   * Same cache key as the detail panel and the pending alert, so this is
+   * almost always already in hand rather than another request.
+   */
+  const session = useQuery({
+    queryKey: ['staging', claimId],
+    queryFn: () => getStaging(claimId),
+    retry: retryUnlessMissing,
+    staleTime: 30_000,
+  })
+  const liveSession = session.data?.status !== 'processed' ? session.data : null
+  const deletable = useMemo(
+    () => chosen.filter((p) => liveSession != null && p.session_id === liveSession.id),
+    [chosen, liveSession],
+  )
+  const undeletable = chosen.length - deletable.length
 
   const focus = focused == null ? null : (photos.find((p) => p.photo_id === focused) ?? null)
   const focusItem = focus ? itemForPhoto(focus, byId) : null
@@ -698,14 +785,41 @@ export default function PhotosPage() {
                   <button
                     type="button"
                     className="k-btn k-btn--sm k-btn--ghost"
-                    disabled={promoteMany.isPending}
+                    disabled={promoteMany.isPending || deleteMany.isPending}
                     onClick={() => {
                       setPicked(new Set())
                       setArmBulk(false)
+                      setArmDeleteMany(false)
                     }}
                   >
-                    {armBulk ? 'Cancel' : 'Clear'}
+                    {armBulk || armDeleteMany ? 'Cancel' : 'Clear'}
                   </button>
+                  {/* Deleting is permanent and has no bulk undo, so it arms at
+                      ANY count -- unlike Make N line items, which only asks
+                      past BULK_CONFIRM_AT because creating rows is reversible
+                      one row at a time. Hidden entirely when nothing selected
+                      can be deleted, rather than offered and then refused. */}
+                  {deletable.length > 0 ? (
+                    <button
+                      type="button"
+                      className="k-btn k-btn--sm k-btn--danger"
+                      disabled={promoteMany.isPending || deleteMany.isPending}
+                      title="Removes these photos from the claim for good. Only photos still in staging can be deleted."
+                      onClick={() => {
+                        if (!armDeleteMany) {
+                          setArmDeleteMany(true)
+                          return
+                        }
+                        deleteMany.mutate(deletable)
+                      }}
+                    >
+                      {deleting
+                        ? `Deleting ${fmtInt(deleting.done)} of ${fmtInt(deleting.total)}…`
+                        : armDeleteMany
+                          ? `Yes — delete ${fmtInt(deletable.length)} permanently`
+                          : `Delete ${fmtInt(deletable.length)} photo${deletable.length === 1 ? '' : 's'}`}
+                    </button>
+                  ) : null}
                   {/* One extra click past 50, and only past 50 (see
                       BULK_CONFIRM_AT). Nothing here is a readiness gate --
                       rule 16 -- it guards against the stray click that
@@ -713,7 +827,7 @@ export default function PhotosPage() {
                   <button
                     type="button"
                     className="k-btn k-btn--sm"
-                    disabled={promoteMany.isPending}
+                    disabled={promoteMany.isPending || deleteMany.isPending}
                     title="Creates one blank worksheet line per photo, for you to describe and price"
                     onClick={() => {
                       if (needsConfirm(chosen.length) && !armBulk) {
@@ -731,7 +845,23 @@ export default function PhotosPage() {
                   </button>
                 </>
               ) : null}
-              {picked.size > 0 ? <p className="k-photo-selnote">{promoteCostNote}</p> : null}
+              {picked.size > 0 ? (
+                <p className="k-photo-selnote">
+                  {armDeleteMany
+                    ? 'This removes the photos from the claim for good. It cannot be undone.'
+                    : promoteCostNote}
+                </p>
+              ) : null}
+              {/* Said plainly rather than letting the Delete button's count
+                  quietly disagree with the selection count above it. */}
+              {picked.size > 0 && undeletable > 0 ? (
+                <p className="k-photo-selnote" style={{ color: 'var(--k-fg-3)' }}>
+                  {fmtInt(undeletable)} of the {fmtInt(picked.size)} selected
+                  {undeletable === 1 ? ' is' : ' are'} not in the current staging batch, so
+                  {undeletable === 1 ? ' it' : ' they'} cannot be deleted here — a photo stays on
+                  the claim once its batch has been processed.
+                </p>
+              ) : null}
               {promoteNote ? (
                 <p className="k-photo-selnote" style={{ color: 'var(--k-fg-2)' }}>
                   {promoteNote}{' '}

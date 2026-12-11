@@ -7,6 +7,7 @@ import Badge from '../components/Badge'
 import { I, Icon } from '../components/Icon'
 import { ApiError, api } from '../lib/api'
 import { fmtInt } from '../lib/format'
+import { BULK_ATTEMPTS, runBulkWaves } from '../lib/bulk-waves'
 import { SET_LABEL, conflictCopy, deleteConflictCopy } from '../lib/staging-copy'
 import {
   NOTE_MAX,
@@ -164,64 +165,6 @@ function elapsedLabel(ms: number): string {
   if (total < 60) return `${total}s so far`
   const mins = Math.floor(total / 60)
   return `${mins}m ${String(total % 60).padStart(2, '0')}s so far`
-}
-
-/** Deletes in flight at once. Six is the house limit -- see removePhotos. */
-const DELETE_CONCURRENCY = 6
-/**
- * Statuses worth another go rather than abandoning the batch. Concurrent
- * writes against this backend produce the odd `502 Server disconnected`, and
- * on 2026-12-10 the service spent several minutes accepting connections
- * without answering them -- during which one unlucky photo killed a 470-set
- * delete and the dialog closed with the grid unchanged.
- */
-const DELETE_RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
-/** Attempts per photo, the first included. */
-const DELETE_ATTEMPTS = 3
-
-/**
- * Run `job` over every item, DELETE_CONCURRENCY at a time, and report how many
- * never succeeded. Shared by the two bulk actions on this page because they
- * had drifted into opposite failures: Delete stopped the entire batch at the
- * first hiccup, while Exclude fired one request PER SET simultaneously from a
- * bare `for` loop -- 274 concurrent writes against a backend that produced
- * several hundred `502 Server disconnected` at 20, and a 120-request-a-minute
- * rate limit it cleared in about three seconds.
- *
- * Per item: `404` is success (the end state is "this is not here", and a
- * retry that re-sends already-dead ids is how the Delete loop fed itself),
- * transient statuses retry with backoff, and a real refusal still throws so
- * the caller can stop and say why.
- */
-async function runStagingWaves<T>(
-  items: T[],
-  job: (item: T) => Promise<unknown>,
-  onProgress: (done: number) => void,
-): Promise<number> {
-  let stuck = 0
-  const attempt = async (item: T) => {
-    for (let tries = 1; ; tries += 1) {
-      try {
-        await job(item)
-        return
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) return
-        const transient = !(err instanceof ApiError) || DELETE_RETRY_STATUS.has(err.status)
-        if (!transient) throw err
-        if (tries >= DELETE_ATTEMPTS) {
-          stuck += 1
-          return
-        }
-        await new Promise((resolve) => setTimeout(resolve, 400 * tries))
-      }
-    }
-  }
-  for (let i = 0; i < items.length; i += DELETE_CONCURRENCY) {
-    const wave = items.slice(i, i + DELETE_CONCURRENCY)
-    await Promise.all(wave.map(attempt))
-    onProgress(i + wave.length)
-  }
-  return stuck
 }
 
 export default function StagingPage() {
@@ -543,7 +486,7 @@ export default function StagingPage() {
     mutationFn: async (keys: string[]) => {
       setDeleted(0)
       setDeleteTotal(keys.length)
-      const stuck = await runStagingWaves(
+      const stuck = await runBulkWaves(
         keys,
         (key) => reclassifyGroup(claimId, key, 'context'),
         setDeleted,
@@ -557,7 +500,7 @@ export default function StagingPage() {
       setDeleteTotal(0)
       if (stuck > 0) {
         setConflict(
-          `${fmtInt(stuck)} of ${fmtInt(asked)} sets would not exclude after ${DELETE_ATTEMPTS} tries. ` +
+          `${fmtInt(stuck)} of ${fmtInt(asked)} sets would not exclude after ${BULK_ATTEMPTS} tries. ` +
             `The rest are excluded. The ones still marked as items can be selected and excluded again.`,
         )
       }
@@ -623,7 +566,7 @@ export default function StagingPage() {
       setDeleted(0)
       setDeleteTotal(ids.length)
       /** Photos that survived every attempt, reported rather than swallowed. */
-      const stuck = await runStagingWaves(
+      const stuck = await runBulkWaves(
         ids,
         (id) => deleteStagingPhoto(claimId, id),
         setDeleted,
@@ -638,7 +581,7 @@ export default function StagingPage() {
       setDeleteTotal(0)
       if (stuck > 0) {
         setConflict(
-          `${fmtInt(stuck)} of ${fmtInt(asked)} photos would not delete after ${DELETE_ATTEMPTS} tries. ` +
+          `${fmtInt(stuck)} of ${fmtInt(asked)} photos would not delete after ${BULK_ATTEMPTS} tries. ` +
             `The rest are gone. Select the ones still showing and try again.`,
         )
       }
