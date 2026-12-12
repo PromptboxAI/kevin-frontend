@@ -1,5 +1,3 @@
-import { ApiError } from './api'
-
 /**
  * One-request-per-item bulk actions, run in bounded waves.
  *
@@ -33,6 +31,31 @@ export const BULK_RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 export const BULK_ATTEMPTS = 3
 
 /**
+ * The HTTP status behind a thrown error, or null when there is none.
+ *
+ * Reads the field rather than testing `instanceof ApiError`, so that the one
+ * shared retry policy carries no IO with it: `api.ts` reaches `env` and
+ * Supabase at module load, and importing it is what would keep this file --
+ * and `photo-delete.ts`, which reuses the policy -- out of the node suites
+ * (`npm run test:photos`). `ApiError` carries `status`; a network failure
+ * carries nothing, and counts as transient either way.
+ */
+export function errStatus(err: unknown): number | null {
+  const status = (err as { status?: unknown } | null | undefined)?.status
+  return typeof status === 'number' ? status : null
+}
+
+/**
+ * The policy as one value, for a runner that cannot import this module.
+ *
+ * `photo-delete.ts` is leaf-pure by house rule -- every lib with a node suite
+ * is, because Node will not resolve an extensionless specifier under
+ * `--experimental-strip-types` -- so it takes the policy as an argument rather
+ * than keeping a second copy of the status set that would then drift.
+ */
+export const BULK_RETRY = { attempts: BULK_ATTEMPTS, retryStatus: BULK_RETRY_STATUS }
+
+/**
  * Run `job` over every item, `BULK_CONCURRENCY` at a time, reporting progress
  * after each wave. Resolves with the number that never succeeded.
  *
@@ -57,9 +80,9 @@ export async function runBulkWaves<T>(
         await job(item)
         return
       } catch (err) {
-        if (err instanceof ApiError && err.status === 404) return
-        const transient = !(err instanceof ApiError) || BULK_RETRY_STATUS.has(err.status)
-        if (!transient) throw err
+        const status = errStatus(err)
+        if (status === 404) return
+        if (status != null && !BULK_RETRY_STATUS.has(status)) throw err
         if (tries >= BULK_ATTEMPTS) {
           stuck += 1
           return

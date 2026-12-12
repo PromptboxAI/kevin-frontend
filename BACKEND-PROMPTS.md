@@ -12,6 +12,13 @@ travel; permission does not.
 Mark an entry **SENT** when relayed, and **DONE** when the backend ships it, so
 nothing gets asked twice and nothing quietly falls off.
 
+**Relayed 2026-12-11 to `kevin-backend-f1`:** 46, 47, 48 — one batch, substance
+inline, since that session is in the other repo and cannot read this file. The
+owner asked for the relay in so many words (“tell the backend to do 46, 47 and
+48”); the message said so AND said it is not approval, flagging 47 as
+production config and 48 as a destructive endpoint, either of which he can
+confirm in that session if their rules want it direct.
+
 **Relayed 2026-12-03 to `kevin-backend-fe`:** 28, 32, 34, 35 — one batch,
 substance inline, since that session is in the other repo and cannot read this
 file. 28 was flagged as UNSHELVED and needing the owner twice over (the
@@ -3413,6 +3420,8 @@ unchanged.*
 
 ## 48 — There is no way to delete a claim photo once its batch has been processed, and unpriced photos pile up
 
+**DONE — live on prod 2026-12-11 (`89d8a83`).** `DELETE /v1/claims/{id}/photos` takes `{photo_ids}` (1–5,000) and answers `{deleted, skipped, refused}`; `refused` is the closed set `backs_line_item` — the photo is on a line item **or is a row's `primary_photo_id`**, refused whatever the client sends — and `clustering`. `skipped` (already gone, not on this claim) is not an error, so a retry after a timeout is safe. Single: `DELETE …/photos/{photo_id}`, `409` for either refusal. Contract in `kevin-backend/FRONTEND.md`. **Frontend wired the same day:** the Photos tab's selection-bar delete and the detail panel's now use these, and the “current staging batch only” gate is gone.
+
 **Owner, 2026-12-11:** “if I select all images that didn't price, for whatever
 reason, why can't I delete them to clean up my photos section?” On
 `hansen-contents` that is **427 photos** backing no line item.
@@ -3549,6 +3558,8 @@ and says nothing about the web tier — and notes that no concurrent-user run ha
 ever been performed. This is the gap it did not cover.
 
 ## 46 — Staging has no bulk photo delete, and one photo per request does not scale
+
+**DONE — live on prod 2026-12-11 (`89d8a83`).** `DELETE /v1/claims/{id}/staging/photos` takes exactly one of `{photo_ids}` (1–5,000) or `{group_keys}` (1–2,000) and answers in the same `{deleted, skipped, refused}` shape; active session only (other sessions' ids are `skipped`), `409` for the whole call while clustering runs, emptied sets pruned, safe to retry. The bulk reclassify came with it: `PATCH /v1/claims/{id}/staging/groups` `{group_keys, kind}` → `{changed, skipped}`, keys only, so refetch `GET …/staging` afterwards. **Not wired yet** — page 73 still deletes and excludes one photo at a time through `runBulkWaves`, which works; moving it is a change to a flow that took two rounds of hardening and wants its own pass.
 
 **Owner, 2026-12-10, from a live session.** Clearing a 470-set staging batch
 (512 photos) means 512 calls to

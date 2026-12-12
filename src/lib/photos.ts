@@ -1,5 +1,6 @@
 import { api } from './api'
 import { fetchPages, pageCount } from './paged'
+import type { PhotoDeleteAck } from './photo-delete'
 import type { ClaimPhoto } from './photo-rules'
 
 /**
@@ -81,6 +82,31 @@ export async function fetchAllClaimPhotos(
  * is a different job. Ineligible ids are skipped rather than failing the batch,
  * so `changed` is what actually moved and is the only honest thing to report.
  */
+/**
+ * Delete photos that back no line.
+ *
+ * `DELETE /v1/claims/{id}/photos` (new 2026-12-11, ask 48) reaches ANY session,
+ * processed or not -- which is what the Photos tab needs and the staging route
+ * could never give it. The rules it enforces, the chunk size, and the reading
+ * of `{ deleted, skipped, refused }` are all in `photo-delete.ts`; this is just
+ * the request.
+ *
+ * PERMANENT, and the files go too. `skipped` is not an error, so a retry after
+ * a timeout is safe.
+ */
+export function deleteClaimPhotos(claimId: string, photoIds: readonly number[]) {
+  return api.delete<PhotoDeleteAck>(`/v1/claims/${encodeURIComponent(claimId)}/photos`, {
+    json: { photo_ids: [...photoIds] },
+  })
+}
+
+/** One photo, for the detail panel. `409` = backs a line, or clustering. */
+export function deleteClaimPhoto(claimId: string, photoId: number) {
+  return api.delete<{ status: string; photo_id: number }>(
+    `/v1/claims/${encodeURIComponent(claimId)}/photos/${photoId}`,
+  )
+}
+
 export function attachPhotos(rowId: number, photoIds: number[]) {
   return api.post<{ status: string; row_id: number; changed: number }>(
     `/v1/claim_items/${rowId}/photos`,
