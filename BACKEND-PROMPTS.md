@@ -33,6 +33,62 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 49 — The PDF needs a pricing-off mode, and `?pricing=false` must not fail open
+
+**Owner, 2026-12-17:** he wants a **Pricing** checkbox on the PDF export, ticked
+by default. Unticked, it produces a copy with **no per-line pricing — just the
+final amount** — to send a client as a show of good faith before they pay; the
+full file goes out once they do. This is his own working pattern as a
+liquidator, not a hypothetical.
+
+**The ask, in three places** (the share-link download takes the same parameters
+as the claim export, so it needs it too):
+
+- `GET /v1/claims/{id}/export?format=pdf&pricing=false`
+- `POST /v1/claims/{id}/export/jobs` with `"pricing": false`
+- `GET /p/{token}/export?format=pdf&pricing=false`
+
+**Columns suppressed:** Unit Cost · Extended Cost · Sales Tax · RCV + Tax ·
+% Depreciation · $ Depreciation · ACV · **Source Link** (a comp link is a price
+one click away, so it goes with the rest). **Kept:** `#` · Room/Area · Qty ·
+Description · Make/MFR · Model # · Content Class (PCS code) · Age. With eight of
+sixteen columns gone the page could print **portrait**, which would read much
+better than a landscape sheet of empty cells — your call.
+
+**Totals row:** PENDING THE OWNER — he said “just the final amount”, singular,
+and the full PDF ends with a totals row carrying Extended Cost, Sales Tax,
+RCV + Tax, $ Depreciation and ACV. Asked which of those survives; do not guess,
+because this is the one number a client reads.
+
+**THE RESPONSE HEADER IS THE POINT, NOT THE FLAG.** `GET …/export` **silently
+drops an undeclared param** — FRONTEND.md says so in as many words, under
+`X-Export-Contents`. So a frontend that shipped this toggle before you shipped
+the parameter would **fail open**: the adjuster unticks Pricing, the server
+ignores it, and he hands a client a PDF he believes is blank with every unit
+cost, comp link and ACV on it. That is the worst failure this feature has, and
+it is silent on both ends.
+
+So please answer **`X-Export-Pricing: on | off`**, CORS-exposed, exactly like
+`X-Export-Contents` — what was actually built, not what was asked for. The
+client can then verify before handing the file over and refuse one that came
+back `on`. Until that header exists the frontend will not ship the control at
+all. (`POST …/export/jobs` already `422`s an unknown field, so only the `GET`
+is exposed; the job record should also echo `pricing` alongside
+`letterhead` / `sort` / `preview`.)
+
+**Filename must differ** — `<claim>-inventory-no-pricing.pdf`. Two files called
+`<claim>-inventory.pdf` in a downloads folder is how the wrong one gets emailed.
+
+**A short line in the page header** saying itemized pricing is withheld, so the
+document cannot be mistaken for an inventory that priced at nothing. This is not
+the valuation disclaimer — rule 17 keeps that in the Terms, and this is a
+statement about the document, not about the valuation.
+
+**`.xlsx` is deliberately NOT included.** That file exists to be ingested by
+XactContents; a price-blank one imports an inventory worth nothing. Please
+`422` if `pricing=false` arrives with `format=xlsx` or `format=xactcontents`
+rather than honouring it.
+
 ## 40. Allowance is charged the first time KEVIN prices an item, not on creation
 
 **DECIDED 2026-12-03, owner: "do the first price one, free imports."**
