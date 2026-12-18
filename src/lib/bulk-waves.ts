@@ -24,6 +24,24 @@ export const BULK_CONCURRENCY = 6
  * Worth another go rather than abandoning the batch. The API has spent minutes
  * at a time accepting connections without answering them (BACKEND-PROMPTS 47),
  * which is a wait, not a refusal.
+ *
+ * ⚠️ RETRY ONLY WHAT IS SAFE TO APPLY TWICE. A timeout -- 408 and 504 above,
+ * and anything a client-side abort would raise -- does NOT stop the server:
+ * the first request may still be running, and may still land. Every caller so
+ * far retries a delete or a reclassify, where arriving twice is the same
+ * outcome, which is why this policy is safe as written.
+ *
+ * It would not be safe on a write that records something per call. Measured by
+ * the backend on 2026-12-17, while the DB path was slow: an ad-hoc bulk age
+ * runner (not this one -- a throwaway script) aborted at 20s and retried, and
+ * the server had the SAME override in flight twice, the original at 30s beside
+ * the retry at 9s. Each retry doubled the load during the slow spell and could
+ * write a second `claim_item_events` audit row -- and a duplicated audit trail
+ * is a defensibility problem, not a cosmetic one (CLAUDE.md rule 5).
+ *
+ * So: no `AbortSignal.timeout` belongs in here or in `api.ts` (there is none
+ * today, deliberately), and a caller whose job is not idempotent wants a
+ * longer ceiling and a wait on the same id rather than a quick re-fire.
  */
 export const BULK_RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 
