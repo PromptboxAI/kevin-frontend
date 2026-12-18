@@ -55,10 +55,14 @@ Description · Make/MFR · Model # · Content Class (PCS code) · Age. With eigh
 sixteen columns gone the page could print **portrait**, which would read much
 better than a landscape sheet of empty cells — your call.
 
-**Totals row:** PENDING THE OWNER — he said “just the final amount”, singular,
-and the full PDF ends with a totals row carrying Extended Cost, Sales Tax,
-RCV + Tax, $ Depreciation and ACV. Asked which of those survives; do not guess,
-because this is the one number a client reads.
+**Totals row: UNCHANGED — all five, owner's decision 2026-12-17.** Extended
+Cost, Sales Tax, RCV + Tax, $ Depreciation and ACV all print exactly as the full
+PDF prints them. Only the PER-LINE money is blanked. He was shown the one-figure
+and two-figure variants and took the full row deliberately, so do not trim it to
+a single “final amount”: the document is meant to state the claim's value in the
+same words the real file does, and only withhold the itemisation. The known
+consequence was put to him and accepted — a reader can divide a total by the line
+count for an average, but no individual line is recoverable.
 
 **THE RESPONSE HEADER IS THE POINT, NOT THE FLAG.** `GET …/export` **silently
 drops an undeclared param** — FRONTEND.md says so in as many words, under
