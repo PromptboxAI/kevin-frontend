@@ -96,13 +96,16 @@ console, robot vacuum, coffee maker, smartphone and disc player — and a generi
 name that keeps them has leaked the brand while looking like it did its job. The
 rule is the category word, not the word in common use.
 
-**Totals at the bottom: PENDING THE OWNER.** He has said the real figures, not
-rounded — “the full actual depreciation price at the bottom”. Which figures is
-the open question: all five as on the 49 document, or ACV alone. Asked; do not
-guess. The argument for one figure is that printing replacement cost beside ACV
-shows the client the gap and invites the discount conversation; the argument for
-five is that it is the same totals block as every other Kevin document.
+**Totals at the bottom: ALL FIVE, exact — owner's decision 2026-12-18.**
+Extended Cost, Sales Tax, RCV + Tax, $ Depreciation and ACV, the same block
+every other Kevin document ends with, and the real figures rather than a
+rounded headline. He took it against ACV-alone with the gap argument put to him
+(printing replacement cost beside ACV shows a client the difference and invites
+a conversation about the fee), so do not trim it: one block, every document,
+whatever the audience. The **count line** sits above it — “940 lines · 1,486
+items” — and is the only place scale is stated now that Qty is gone.
 
+---
 
 ## 49 — The PDF needs a pricing-off mode, and `?pricing=false` must not fail open
 
