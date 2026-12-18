@@ -33,6 +33,77 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 50 — The client sample: generic descriptions, because 49 is repriceable in a minute
+
+**Owner, 2026-12-18, and he is right:** the no-pricing PDF from ask 49 withholds
+every number and still hands the reader *“KitchenAid 5.5 Quart Bowl-Lift Stand
+Mixer, New in Box”* 940 times over. Feed that list to any LLM and the prices
+come back in minutes — so the document protects nothing it was built to protect.
+The descriptions are the asset, not the prices.
+
+**The ask: `?audience=client`**, one parameter meaning one document, on
+`GET /v1/claims/{id}/export?format=pdf`, on `GET /p/{token}/export`, and as
+`"audience": "client"` on `POST …/export/jobs`. It implies everything 49 does
+(no per-line money, no Source Link, no `exported_at` stamp) and adds:
+
+- **Columns kept:** `#` and a generic Description. That is all.
+- **Columns dropped** on top of 49's: **Make/MFR**, **Model #**, **Age**, and
+  **Qty**. Qty goes because the item total below carries the scale, and a line
+  reading “4” beside “Picture frame” is a shopping list.
+- **Every line, every page.** This is not a sample of the inventory — all 940
+  lines print. “Sample” is about the detail, not the extent.
+- **A count line:** “940 lines · 1,486 items” (lines, then the sum of
+  quantity). It is the scale of the work, and it is what the quantity column
+  stops saying.
+- **Letterhead ON by default** — unlike 49's carrier case, this one is going to
+  a client and the firm's name is the point.
+- **Filename** `<claim>-client-sample.pdf`, and **`X-Export-Audience`**
+  CORS-exposed, for the same refuse-before-saving check 49 needed: the client
+  will not write a file it cannot confirm.
+
+**THE GENERIC DESCRIPTION IS THE WHOLE ASK — and it is not string-stripping.**
+The owner's examples:
+
+| stored | printed |
+|---|---|
+| KitchenAid 5.5 Quart Bowl-Lift Stand Mixer, New in Box | Stand mixer |
+| Ashley Furniture Black Bonded-Leather Power Reclining Sectional Sofa | Sectional sofa |
+| Hitachi LE19S314 19-Inch LED Flat-Panel Television | Television |
+| Lenox Porcelain Pierced Snowflake Photo Charm Ornament, New in Box | Christmas ornament |
+| Danbury Mint Shirley Temple 'Dimples' Porcelain Collector Doll | Collector doll |
+
+Note row 4: **“Christmas ornament” is not a substring of the stored
+description.** Removing the `mfr` and `model` and trimming adjectives gets
+“Porcelain Pierced Snowflake Photo Charm Ornament”, which is still a search
+query. The target is the head noun plus at most one qualifier — what you would
+call it pointing at it across the room.
+
+**Proposed: store it, never generate it at export time.**
+
+1. A **`generic_name`** column on the item, written at identification from the
+   SAME Vision response that already names the thing — no second call, no
+   per-export cost.
+2. **Backfilled** for existing claims in one pass.
+3. **Fallback when null: the content class label** (“Small appliance”), which
+   every line already has. Never blank, never the full description.
+4. **Stored, so it is stable.** Two exports of one claim must read identically;
+   a per-export generation would quietly reword a document the client already
+   has, and the second copy would look like a different inventory.
+
+**One failure mode worth naming in the prompt:** some items ARE their brand.
+“Xbox”, “Roomba”, “Keurig”, “iPhone” and “Blu-ray” are how people say games
+console, robot vacuum, coffee maker, smartphone and disc player — and a generic
+name that keeps them has leaked the brand while looking like it did its job. The
+rule is the category word, not the word in common use.
+
+**Totals at the bottom: PENDING THE OWNER.** He has said the real figures, not
+rounded — “the full actual depreciation price at the bottom”. Which figures is
+the open question: all five as on the 49 document, or ACV alone. Asked; do not
+guess. The argument for one figure is that printing replacement cost beside ACV
+shows the client the gap and invites the discount conversation; the argument for
+five is that it is the same totals block as every other Kevin document.
+
+
 ## 49 — The PDF needs a pricing-off mode, and `?pricing=false` must not fail open
 
 **DONE — live on prod 2026-12-17 (`a33f954`, web + 4 workers), and WIRED the

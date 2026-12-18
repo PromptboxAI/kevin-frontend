@@ -727,9 +727,9 @@ export default function ExportPage() {
             ) : null}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Link className="k-btn k-btn--ghost" to={`/claims/${claimId}`}>
-              Back to worksheet
-            </Link>
+            {/* No "Back to worksheet" here: the claim's own tabs sit at the top
+                of this page, Worksheet among them, so the button was a second
+                door to a room already on screen (owner, 2026-12-18). */}
             {/* PDF only: a browser cannot render a spreadsheet, and offering
                 a preview that downloads the file anyway would be a lie. */}
             {format === 'pdf' ? (
