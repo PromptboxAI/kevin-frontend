@@ -35,6 +35,20 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ## 49 — The PDF needs a pricing-off mode, and `?pricing=false` must not fail open
 
+**DONE — live on prod 2026-12-17 (`a33f954`, web + 4 workers), and WIRED the
+same day.** The contract shipped as asked: `?pricing=false` on the claim export,
+the share-link download and the job body; `X-Export-Pricing: on | off` on EVERY
+export whatever the format, CORS-exposed, answering `on` for a misspelt or
+dropped param, which is what the refuse check needed; the
+`-no-pricing` filename (`-photo-packet-no-pricing.pdf` for a packet); the
+withheld-pricing line in the page header; `422` on `xlsx`/`xactcontents`; the
+job view echoing `pricing`, reading `true` for older jobs. Two things beyond the
+ask: the plain worksheet now prints **portrait**, and **`pricing=false` does not
+stamp `exported_at`** — a good-faith copy is not the Proof of Loss — so the UI
+copy says it does not file the claim. `X-Export-Letterhead` was also sent but
+never CORS-exposed; it is readable now too, though nothing reads it yet.
+
+
 **Owner, 2026-12-17:** he wants a **Pricing** checkbox on the PDF export, ticked
 by default. Unticked, it produces a copy with **no per-line pricing — just the
 final amount** — to send a client as a show of good faith before they pay; the

@@ -150,6 +150,13 @@ export default function ExportPage() {
    * letterhead. Each line keeps its own number in both orders.
    */
   const [sort, setSort] = useState<ExportSort>('line')
+  /**
+   * ON by default: the priced inventory is what this page is for, and a
+   * document that silently went out blank would be the worse accident of the
+   * two. Per export like the letterhead, never stored -- the same claim goes
+   * to a client one day and a carrier the next (ask 49).
+   */
+  const [pricing, setPricing] = useState(true)
   /** The background build in progress or just finished, if any. */
   const [jobId, setJobId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -176,6 +183,7 @@ export default function ExportPage() {
   const [directDone, setDirectDone] = useState<{
     format: Format
     contents: PdfContents
+    pricing: boolean
   } | null>(null)
 
   /**
@@ -243,6 +251,7 @@ export default function ExportPage() {
   const pdfOptions = () => ({
     ...(wantsPhotos ? { contents: pdfContents, photosPerPage: perPage } : {}),
     ...(hasFirm && !letterhead ? { letterhead: false } : {}),
+    ...(format === 'pdf' && !pricing ? { pricing: false } : {}),
     sort,
   })
 
@@ -262,6 +271,7 @@ export default function ExportPage() {
         letterhead: !(hasFirm && !letterhead),
         sort,
         preview: isPreview,
+        pricing,
       })
       queryClient.setQueryData(['export-job', claimId, started.job_id], started)
       setJobId(started.job_id)
@@ -329,7 +339,7 @@ export default function ExportPage() {
       // Inventory only (.xlsx, or a PDF without photos): small, so it is still
       // the direct download. Photos never reach here -- see startJob.
       await downloadExport(claimId, format, pdfOptions())
-      setDirectDone({ format, contents: pdfContents })
+      setDirectDone({ format, contents: pdfContents, pricing })
       void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
       void queryClient.invalidateQueries({ queryKey: ['claims'] })
     } catch (err) {
@@ -629,6 +639,27 @@ export default function ExportPage() {
                   )}
                 </section>
 
+                <section className="k-export-sec">
+                  <div className="k-export-sec-h">Pricing</div>
+                  <Toggle
+                    on={pricing}
+                    onChange={setPricing}
+                    label="Include it in this PDF"
+                    sub={
+                      pricing
+                        ? 'Every money column, as the worksheet shows them'
+                        : 'Line items and the totals only — no per-line money'
+                    }
+                  />
+                  {/* What it does, and the two things an adjuster would
+                      otherwise have to find out by sending one. */}
+                  <p className="k-export-hint">
+                    {pricing
+                      ? 'Turn it off to send a client the inventory with the totals but no per-line pricing — then send this full version once they pay.'
+                      : 'Unit Cost, Extended Cost, Sales Tax, RCV + Tax, depreciation, ACV and the source links are left out. The totals stay, in full. This copy does not file the claim as exported, and it saves as a separate file so it cannot be mistaken for the full one.'}
+                  </p>
+                </section>
+
                 {pdfContents !== 'worksheet' ? (
                   <section className="k-export-sec">
                     <div className="k-export-sec-h">Photos per page</div>
@@ -667,9 +698,11 @@ export default function ExportPage() {
               <span className="k-error">{error}</span>
             ) : directDone &&
               directDone.format === format &&
-              directDone.contents === pdfContents ? (
+              directDone.contents === pdfContents &&
+              directDone.pricing === pricing ? (
               <DirectDownloadLine
                 format={format}
+                pricing={pricing}
                 busy={busy}
                 onShare={() => void startJob(false)}
               />
@@ -990,18 +1023,23 @@ function JobLine({
  */
 function DirectDownloadLine({
   format,
+  pricing,
   busy,
   onShare,
 }: {
   format: Format
+  pricing: boolean
   busy: boolean
   onShare: () => void
 }) {
   const what =
     format === 'xlsx' ? 'Kevin Inventory .xlsx' : format === 'xactcontents' ? 'XactContents .xlsm' : 'Inventory PDF'
+  /* Which of the two files landed, said once, because they differ by one
+     toggle and the whole point is sending the right one. */
+  const copy = format === 'pdf' && !pricing ? `${what} downloaded, without pricing` : `${what} downloaded`
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-      <span style={{ fontSize: 12, color: 'var(--k-fg-2)' }}>{what} downloaded</span>
+      <span style={{ fontSize: 12, color: 'var(--k-fg-2)' }}>{copy}</span>
       {/* PDF only: startExportJob declares `format: 'pdf'`, and the share link
           is wanted for the document that gets emailed. */}
       {format === 'pdf' ? (

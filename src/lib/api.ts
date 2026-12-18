@@ -250,8 +250,19 @@ async function fetchBinary(
   return { blob: await response.blob(), filename: match?.[1] ?? null, headers: response.headers }
 }
 
-async function downloadBinary(path: string, fallbackName: string): Promise<Headers> {
+/**
+ * `verify` runs on the response headers BEFORE anything is saved, and a throw
+ * from it means no file is written. That ordering is the point: a check made
+ * after the save can only apologise, and the one caller that needs this is
+ * withholding pricing from a document bound for a client (ask 49).
+ */
+async function downloadBinary(
+  path: string,
+  fallbackName: string,
+  verify?: (headers: Headers) => void,
+): Promise<Headers> {
   const { blob, filename, headers } = await fetchBinary(path)
+  verify?.(headers)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -297,6 +308,19 @@ export type ExportOptions = {
    * number either way, so the client never renumbers. Sent only for `room`.
    */
   sort?: ExportSort
+  /**
+   * PDF only. `?pricing=false` prints the SAME inventory with every per-line
+   * money column blank -- Unit Cost, Extended Cost, Sales Tax, RCV + Tax,
+   * % and $ Depreciation, ACV and the Source Link, which is a price one click
+   * away. The TOTALS block stays whole, all five figures (owner, 2026-12-17,
+   * chosen over a single "final amount"): the copy states what the inventory
+   * is worth and withholds only the itemisation, which is what makes it worth
+   * sending ahead of payment.
+   *
+   * It does NOT stamp `exported_at` -- a good-faith copy is not the Proof of
+   * Loss -- so no copy on this path may say it files the claim.
+   */
+  pricing?: boolean
 }
 
 export type ExportSort = 'line' | 'room'
@@ -326,6 +350,8 @@ export type ExportJob = {
   format?: 'pdf' | 'xlsx'
   contents?: PdfContents
   preview?: boolean
+  /** Ask 49. `true` on every job built before the parameter existed. */
+  pricing?: boolean
   /** The live share link (backend 9729403), or null when off / file expired. */
   share_link?: ExportLink | null
 }
@@ -376,6 +402,8 @@ export function startExportJob(
     letterhead: boolean
     sort: ExportSort
     preview: boolean
+    /** Ask 49. The job view echoes it, and reads `true` for older jobs. */
+    pricing?: boolean
   },
 ): Promise<ExportJob> {
   return api.post<ExportJob>(`/v1/claims/${encodeURIComponent(claimId)}/export/jobs`, { json: body })
@@ -398,6 +426,12 @@ export type ExportResult = {
   contents: string | null
   /** `X-Export-Photos`: photo cells printed. 0 on a packet = no linked photos. */
   photos: number | null
+  /**
+   * `X-Export-Pricing`: `on` | `off` -- what the file ACTUALLY carries, which
+   * is the only trustworthy answer, since a misspelt or dropped param comes
+   * back `on`. Null = the header could not be read at all.
+   */
+  pricing: string | null
 }
 
 /**
@@ -473,6 +507,29 @@ export async function showPdfInTab(tab: Window | null, url: string): Promise<voi
  */
 export type ExportFormat = 'xlsx' | 'xactcontents' | 'pdf'
 
+/**
+ * THE ONE CHECK THAT FAILS CLOSED, and deliberately so.
+ *
+ * Everywhere else a missing echo is read as "no information" and passed over
+ * in silence, because a false alarm under every preview is worse than saying
+ * nothing (see `printExport`). Here the question is not whether to show a
+ * warning -- it is whether to put a file in someone's downloads folder that
+ * they intend to send a client, believing it carries no prices. Two ways that
+ * goes wrong and only one of them is recoverable: refusing a good file costs a
+ * second click, and saving a priced one costs the whole reason the toggle
+ * exists. `on` is what a misspelt or dropped param returns, and null means the
+ * header could not be read -- neither is a confirmation, so neither saves.
+ */
+function assertPricingWithheld(headers: Headers): void {
+  const echo = headers.get('X-Export-Pricing')
+  if (echo === 'off') return
+  throw new Error(
+    echo === null
+      ? 'The server did not confirm that pricing was withheld, so nothing was saved. Nothing is wrong with the claim — try again, and tell us if it keeps happening.'
+      : 'The server built this PDF WITH pricing, so nothing was saved. Try again rather than sending the file you may already have.',
+  )
+}
+
 export async function downloadExport(
   claimId: string,
   format: ExportFormat = 'xlsx',
@@ -484,6 +541,7 @@ export async function downloadExport(
     qs.set('photos_per_page', String(options.photosPerPage ?? 2))
   }
   if (format === 'pdf' && options.letterhead === false) qs.set('letterhead', 'false')
+  if (format === 'pdf' && options.pricing === false) qs.set('pricing', 'false')
   if (options.sort === 'room') qs.set('sort', 'room')
   /*
    * The extension is NOT the format name. `xactcontents` returns an .xlsm --
@@ -497,11 +555,13 @@ export async function downloadExport(
     format === 'xactcontents'
       ? `${claimId}-xactcontents.xlsm`
       : `${claimId}-inventory.${format}`,
+    options.pricing === false ? assertPricingWithheld : undefined,
   )
   const photos = headers.get('X-Export-Photos')
   return {
     contents: headers.get('X-Export-Contents'),
     photos: photos === null || photos === '' ? null : Number(photos),
+    pricing: headers.get('X-Export-Pricing'),
   }
 }
 
@@ -603,6 +663,7 @@ export async function printExport(
     }
     if (options.preview) qs.set('preview', 'true')
     if (options.letterhead === false) qs.set('letterhead', 'false')
+    if (options.pricing === false) qs.set('pricing', 'false')
     if (options.sort === 'room') qs.set('sort', 'room')
     ;({ blob, headers } = await fetchBinary(
       `/v1/claims/${encodeURIComponent(claimId)}/export?${qs.toString()}`,
@@ -613,6 +674,16 @@ export async function printExport(
     throw error
   }
   stopTicker()
+  /* The viewer has its own Save button, so a preview reaches the same place a
+     download does -- it gets the same refusal rather than a warning. */
+  if (options.pricing === false) {
+    try {
+      assertPricingWithheld(headers)
+    } catch (error) {
+      tab?.close()
+      throw error
+    }
+  }
   const url = URL.createObjectURL(blob)
   if (tab && !tab.closed) {
     tab.location.href = url
