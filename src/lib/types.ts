@@ -152,6 +152,21 @@ export type ManualReason =
    * NUMBER, so a cheap watch prices normally.
    */
   | 'watch_over_limit'
+  /**
+   * The line would have priced at $250 or more, but the listings behind it
+   * disagree too widely to price from -- the 90th-percentile listing is 20x or
+   * more the 10th (backend 2026-12-18, env `SPREAD_ALARM`). What it really
+   * means is that the search returned TWO DIFFERENT PRODUCTS at once: the live
+   * example was a ~$3 roll of electrical tape searched as "electrical tape
+   * dispenser", which found tape at $5-$197 and packing-tape MACHINES at
+   * $830-$9,844, and priced at $1,115.23.
+   *
+   * Another sibling of low_confidence_high_value: a price exists, `confidence`
+   * and `alternative_sources` stay on the row, and the held figure is on the
+   * audit trail as `withheld_rcv` beside `price_spread` and `spread_ratio`.
+   * Never a capacity wait -- Retry deferred does not touch it.
+   */
+  | 'comps_disagree'
   | 'valuation_error' | 'quota_exhausted' | 'budget_exhausted' | 'vendor_unavailable'
   | 'placeholder_row' | 'not_priced' | 'enqueue_failed'
   /**

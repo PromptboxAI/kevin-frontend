@@ -43,6 +43,11 @@ const MANUAL_COPY: Record<string, string> = {
   // as the engine having failed -- it did not.
   watch_over_limit:
     'This watch priced above the $750 review limit, so Kevin held the figure for you. The listings it found are below; the withheld price is in the audit trail.',
+  // Says WHAT went wrong in terms an adjuster can act on -- the listings are
+  // of two different things -- without describing how Kevin picks among them,
+  // which is internal (rule 10). "Too much spread" would mean nothing here.
+  comps_disagree:
+    'The listings Kevin found for this line disagree too widely to price from — they look like two different products. What it found is below, and the held figure is in the audit trail. Sharpen the description and re-price, or pick a listing yourself.',
   valuation_error: 'The comp lookup failed. A reprice will usually fix it.',
   // Paused-pricing reasons, one per cause (FRONTEND.md line 551-552). Each says
   // the line was deferred, not judged, and that Retry deferred prices it --
