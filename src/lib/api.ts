@@ -256,29 +256,57 @@ async function fetchBinary(
  * after the save can only apologise, and the one caller that needs this is
  * withholding pricing from a document bound for a client (ask 49).
  */
-async function downloadBinary(
-  path: string,
-  fallbackName: string,
-  verify?: (headers: Headers) => void,
-): Promise<{ headers: Headers; blob: Blob }> {
-  const { blob, filename, headers } = await fetchBinary(path)
-  verify?.(headers)
+/**
+ * Save a blob we are already holding, under a given name.
+ *
+ * Split out of `downloadBinary` so a second click on Export can re-save the
+ * file the first click produced, instead of making the server render it
+ * again (owner, 2026-12-23).
+ */
+/**
+ * Start a download from a signed URL whose response is an attachment.
+ *
+ * An anchor click rather than a location assignment: the response carries
+ * `Content-Disposition: attachment`, so the page stays where it is, and the
+ * page keeps whatever state the person had on screen.
+ */
+export function saveFromUrl(url: string): void {
+  const link = document.createElement('a')
+  link.href = url
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = filename ?? fallbackName
+  link.download = filename
   document.body.appendChild(link)
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+async function downloadBinary(
+  path: string,
+  fallbackName: string,
+  verify?: (headers: Headers) => void,
+): Promise<{ headers: Headers; blob: Blob; filename: string }> {
+  const { blob, filename, headers } = await fetchBinary(path)
+  verify?.(headers)
+  const name = filename ?? fallbackName
+  saveBlob(blob, name)
   /*
-   * The object URL above is revoked because the save is done with it, but the
-   * BLOB itself is handed back: it is the bytes the server just rendered, and
-   * re-rendering them for a Preview click seconds later is a wasted build the
-   * person watches a progress bar for. Nothing is retained here -- the caller
-   * holds it or lets it go.
+   * `saveBlob` revokes its own object URL, but the BLOB is handed back: it is
+   * the bytes the server just rendered, and re-rendering them for a Preview
+   * or a second Export click seconds later is a wasted build the person
+   * watches a progress bar for. Nothing is retained here -- the caller holds
+   * it or lets it go.
    */
-  return { headers, blob }
+  return { headers, blob, filename: name }
 }
 
 /**
@@ -458,6 +486,8 @@ export type ExportResult = {
    * stale file.
    */
   blob: Blob
+  /** The name it was saved under, so a re-save uses the same one. */
+  filename: string
 }
 
 /**
@@ -591,7 +621,7 @@ export async function downloadExport(
    * owner's ruling: "we can't erase them, thats the point of using their
    * template"). A file saved as `.xactcontents` would open in nothing.
    */
-  const { headers, blob } = await downloadBinary(
+  const { headers, blob, filename } = await downloadBinary(
     `/v1/claims/${encodeURIComponent(claimId)}/export?${qs.toString()}`,
     format === 'xactcontents'
       ? `${claimId}-xactcontents.xlsm`
@@ -604,6 +634,7 @@ export async function downloadExport(
     photos: photos === null || photos === '' ? null : Number(photos),
     pricing: headers.get('X-Export-Pricing'),
     blob,
+    filename,
   }
 }
 

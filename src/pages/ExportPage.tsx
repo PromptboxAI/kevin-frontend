@@ -17,6 +17,8 @@ import {
   getExportJob,
   listExportJobs,
   printExport,
+  saveBlob,
+  saveFromUrl,
   showPdfInTab,
   showPdfBlobInTab,
   retryUnlessMissing,
@@ -185,6 +187,8 @@ export default function ExportPage() {
     format: Format
     contents: PdfContents
     pricing: boolean
+    /** The name it was saved under, so a re-save matches the first save. */
+    filename: string
     /**
      * The file that was saved, kept so Preview opens THAT rather than making
      * the server render the identical document again (owner, 2026-12-23:
@@ -285,6 +289,42 @@ export default function ExportPage() {
 
   /** Photos (with or without the inventory) always build in the background. */
   const startJob = async (isPreview: boolean) => {
+    /*
+     * A REAL export we have already built is the finished article: the claim
+     * is stamped, the file is stored, and the share link works on it. Clicking
+     * Export again after a Preview should surface that, not queue a second
+     * render of the same document (owner, 2026-12-23).
+     *
+     * A PREVIEW cannot be adopted the same way -- it never stamped, and the
+     * link route refuses it -- which is why `realOnly` is set here and why
+     * preview-then-export still has to build. See ask 51.
+     */
+    if (!isPreview) {
+      const already = reusableJob(true)
+      if (already) {
+        setBusy(true)
+        setError(null)
+        setInfo(null)
+        setDirectDone(null)
+        setJobId(already.job_id)
+        try {
+          /* Re-read for a fresh signed link -- an hour old is dead -- then
+             hand the file over, because Export means "give me the file" and
+             a click that only re-pointed a card would read as nothing
+             happening. */
+          const fresh = await getExportJob(claimId, already.job_id)
+          if (!fresh.download_url) throw new Error('expired')
+          queryClient.setQueryData(['export-job', claimId, already.job_id], fresh)
+          saveFromUrl(fresh.download_url)
+          setInfo('Already built — downloading the file from this export.')
+          return
+        } catch {
+          /* Expired or unreachable: build it after all. */
+        } finally {
+          setBusy(false)
+        }
+      }
+    }
     setBusy(true)
     setError(null)
     setInfo(null)
@@ -352,13 +392,16 @@ export default function ExportPage() {
    * before a change is never re-opened; `partial` disables reuse outright,
    * because past 3,000 lines we have not read every row and cannot know.
    */
-  const reusableJob = (): ExportJob | undefined => {
+  const reusableJob = (realOnly = false): ExportJob | undefined => {
     if (partial) return undefined
     const candidates = [...(j ? [j] : []), ...(recentJobs.data?.jobs ?? [])]
     return candidates.find(
       (r) =>
         r.status === 'done' &&
         !!r.download_url &&
+        /* Export's own reuse needs a job that already stamped the claim and
+           can carry a share link; a preview can do neither (ask 51). */
+        (!realOnly || r.preview === false) &&
         r.format === 'pdf' &&
         r.contents === pdfContents &&
         (r.photos_per_page ?? 2) === perPage &&
@@ -431,6 +474,20 @@ export default function ExportPage() {
 
   const run = async () => {
     if (wantsPhotos) return startJob(false)
+    /* Already downloaded, nothing changed since: save the same bytes again
+       rather than make the server render them twice. */
+    if (
+      directDone &&
+      directDone.format === format &&
+      directDone.contents === pdfContents &&
+      directDone.pricing === pricing &&
+      directDone.rev === docRev
+    ) {
+      setError(null)
+      setInfo(null)
+      saveBlob(directDone.blob, directDone.filename)
+      return
+    }
     setBusy(true)
     setError(null)
     setInfo(null)
@@ -438,8 +495,8 @@ export default function ExportPage() {
     try {
       // Inventory only (.xlsx, or a PDF without photos): small, so it is still
       // the direct download. Photos never reach here -- see startJob.
-      const { blob } = await downloadExport(claimId, format, pdfOptions())
-      setDirectDone({ format, contents: pdfContents, pricing, blob, rev: docRev })
+      const { blob, filename } = await downloadExport(claimId, format, pdfOptions())
+      setDirectDone({ format, contents: pdfContents, pricing, blob, filename, rev: docRev })
       void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
       void queryClient.invalidateQueries({ queryKey: ['claims'] })
     } catch (err) {
