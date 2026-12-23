@@ -260,7 +260,7 @@ async function downloadBinary(
   path: string,
   fallbackName: string,
   verify?: (headers: Headers) => void,
-): Promise<Headers> {
+): Promise<{ headers: Headers; blob: Blob }> {
   const { blob, filename, headers } = await fetchBinary(path)
   verify?.(headers)
   const url = URL.createObjectURL(blob)
@@ -271,7 +271,14 @@ async function downloadBinary(
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
-  return headers
+  /*
+   * The object URL above is revoked because the save is done with it, but the
+   * BLOB itself is handed back: it is the bytes the server just rendered, and
+   * re-rendering them for a Preview click seconds later is a wasted build the
+   * person watches a progress bar for. Nothing is retained here -- the caller
+   * holds it or lets it go.
+   */
+  return { headers, blob }
 }
 
 /**
@@ -350,6 +357,15 @@ export type ExportJob = {
   format?: 'pdf' | 'xlsx'
   contents?: PdfContents
   preview?: boolean
+  /**
+   * The rest of the request the job was built from. Returned by the server
+   * (FRONTEND.md: "the request's format / contents / photos_per_page / sort /
+   * letterhead / preview / pricing") and needed here to tell whether a
+   * finished job is already the document a new click would ask for.
+   */
+  photos_per_page?: number
+  sort?: ExportSort
+  letterhead?: boolean
   /** Ask 49. `true` on every job built before the parameter existed. */
   pricing?: boolean
   /** The live share link (backend 9729403), or null when off / file expired. */
@@ -432,6 +448,16 @@ export type ExportResult = {
    * back `on`. Null = the header could not be read at all.
    */
   pricing: string | null
+  /**
+   * THE FILE THAT WAS JUST SAVED, kept so Preview can open it instead of
+   * asking the server to render the identical document a second time.
+   *
+   * The caller decides whether to hold it; nothing here keeps a reference, so
+   * dropping the result frees it. See ExportPage's `directDone`, which also
+   * carries the revision it was built at so an edited claim never re-opens a
+   * stale file.
+   */
+  blob: Blob
 }
 
 /**
@@ -486,6 +512,21 @@ export async function showPdfInTab(tab: Window | null, url: string): Promise<voi
     if (!tab.closed) tab.location.href = url
     return
   }
+  showPdfBlobInTab(tab, blob)
+}
+
+/**
+ * Point an already-open tab at a PDF we are holding in memory.
+ *
+ * Used both by `showPdfInTab` (after it fetches a signed link) and by the
+ * export page's reuse path, which opens the very file the last download
+ * saved rather than asking the server to render it again.
+ *
+ * The tab must be opened SYNCHRONOUSLY in the click handler -- a
+ * `window.open` after an await is a pop-up the browser blocks.
+ */
+export function showPdfBlobInTab(tab: Window | null, blob: Blob): void {
+  if (!tab) throw new Error('Your browser blocked the new tab. Allow pop-ups for kevin.co.')
   const pdf = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })
   const objectUrl = URL.createObjectURL(pdf)
   if (tab.closed) {
@@ -550,7 +591,7 @@ export async function downloadExport(
    * owner's ruling: "we can't erase them, thats the point of using their
    * template"). A file saved as `.xactcontents` would open in nothing.
    */
-  const headers = await downloadBinary(
+  const { headers, blob } = await downloadBinary(
     `/v1/claims/${encodeURIComponent(claimId)}/export?${qs.toString()}`,
     format === 'xactcontents'
       ? `${claimId}-xactcontents.xlsm`
@@ -562,6 +603,7 @@ export async function downloadExport(
     contents: headers.get('X-Export-Contents'),
     photos: photos === null || photos === '' ? null : Number(photos),
     pricing: headers.get('X-Export-Pricing'),
+    blob,
   }
 }
 

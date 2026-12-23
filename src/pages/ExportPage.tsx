@@ -18,6 +18,7 @@ import {
   listExportJobs,
   printExport,
   showPdfInTab,
+  showPdfBlobInTab,
   retryUnlessMissing,
   startExportJob,
   type ExportJob,
@@ -184,6 +185,14 @@ export default function ExportPage() {
     format: Format
     contents: PdfContents
     pricing: boolean
+    /**
+     * The file that was saved, kept so Preview opens THAT rather than making
+     * the server render the identical document again (owner, 2026-12-23:
+     * "once it fully builds why would it build again after preview").
+     */
+    blob: Blob
+    /** The claim revision it was built at -- see `docRev`. */
+    rev: string
   } | null>(null)
 
   /**
@@ -230,6 +239,25 @@ export default function ExportPage() {
 
   const items = useMemo(() => itemsPage.data?.items ?? [], [itemsPage.data])
   const check = useMemo(() => validate(items), [items])
+
+  /**
+   * WHAT THE DOCUMENT WOULD SAY RIGHT NOW, as one comparable string.
+   *
+   * A built file is only safe to re-open while the claim still reads the way
+   * it did when the server rendered it. This is the cheapest exact answer:
+   * the row count (so a deletion counts, which a newest-timestamp alone would
+   * miss) and the newest `updated_at` across the rows.
+   *
+   * The CLAIM's own `updated_at` is deliberately NOT in here: exporting
+   * stamps `exported_at`, which moves it, which would invalidate the file the
+   * export just produced -- the one case this exists to serve.
+   */
+  const newestItemChange = useMemo(() => {
+    let newest = ''
+    for (const r of items) if (r.updated_at && r.updated_at > newest) newest = r.updated_at
+    return newest
+  }, [items])
+  const docRev = `${itemsPage.data?.count ?? 0}:${items.length}:${newestItemChange}`
   /* Kept even though the fetcher now pages: fetchAllClaimItems stops at 30
      pages, so a claim beyond 3,000 lines would still be checked in part. The
      notice stays as the guard for that rather than as the normal case. */
@@ -311,8 +339,80 @@ export default function ExportPage() {
    * whenever CORS hides it (which it does today), and treating that as "it
    * stamped" would warn on every successful preview.
    */
+  /**
+   * A FINISHED JOB THAT IS ALREADY THIS DOCUMENT.
+   *
+   * `preview` is deliberately NOT compared: it governs whether the build
+   * stamps `exported_at`, not what the file says, so a real export and a
+   * preview of the same options are the same bytes. Everything that DOES
+   * change the document is compared, and anything the server did not send
+   * back (older jobs predate `pricing`) fails the match rather than guessing.
+   *
+   * `finished_at` must be newer than the newest row edit, so a job built
+   * before a change is never re-opened; `partial` disables reuse outright,
+   * because past 3,000 lines we have not read every row and cannot know.
+   */
+  const reusableJob = (): ExportJob | undefined => {
+    if (partial) return undefined
+    const candidates = [...(j ? [j] : []), ...(recentJobs.data?.jobs ?? [])]
+    return candidates.find(
+      (r) =>
+        r.status === 'done' &&
+        !!r.download_url &&
+        r.format === 'pdf' &&
+        r.contents === pdfContents &&
+        (r.photos_per_page ?? 2) === perPage &&
+        (r.sort ?? 'line') === sort &&
+        r.letterhead === !(hasFirm && !letterhead) &&
+        r.pricing === pricing &&
+        !!r.finished_at &&
+        (!newestItemChange || r.finished_at > newestItemChange),
+    )
+  }
+
   const preview = async () => {
+    /*
+     * Open the tab FIRST and synchronously: every path below awaits, and a
+     * `window.open` after an await is a pop-up the browser blocks.
+     */
+    const reuse = reusableJob()
+    if (reuse) {
+      const tab = window.open('', '_blank')
+      setBusy(true)
+      setError(null)
+      setInfo(null)
+      try {
+        /* Re-read the job: `download_url` is signed for an hour and minted
+           fresh on every GET, so the one in hand may already be dead. */
+        const fresh = await getExportJob(claimId, reuse.job_id)
+        if (!fresh.download_url) throw new Error('expired')
+        await showPdfInTab(tab, fresh.download_url)
+        return
+      } catch {
+        /* The file expired, or the link would not open. Fall through and
+           build it, rather than leaving the person at a blank tab. */
+        tab?.close()
+      } finally {
+        setBusy(false)
+      }
+    }
     if (wantsPhotos) return startJob(true)
+    /* The inventory-only PDF we just downloaded, still in memory. */
+    if (
+      directDone &&
+      directDone.format === format &&
+      directDone.contents === pdfContents &&
+      directDone.pricing === pricing &&
+      directDone.rev === docRev
+    ) {
+      try {
+        showPdfBlobInTab(window.open('', '_blank'), directDone.blob)
+        return
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not open the preview.')
+        return
+      }
+    }
     setBusy(true)
     setError(null)
     setInfo(null)
@@ -338,8 +438,8 @@ export default function ExportPage() {
     try {
       // Inventory only (.xlsx, or a PDF without photos): small, so it is still
       // the direct download. Photos never reach here -- see startJob.
-      await downloadExport(claimId, format, pdfOptions())
-      setDirectDone({ format, contents: pdfContents, pricing })
+      const { blob } = await downloadExport(claimId, format, pdfOptions())
+      setDirectDone({ format, contents: pdfContents, pricing, blob, rev: docRev })
       void queryClient.invalidateQueries({ queryKey: ['claim', claimId] })
       void queryClient.invalidateQueries({ queryKey: ['claims'] })
     } catch (err) {
@@ -699,7 +799,11 @@ export default function ExportPage() {
             ) : directDone &&
               directDone.format === format &&
               directDone.contents === pdfContents &&
-              directDone.pricing === pricing ? (
+              directDone.pricing === pricing &&
+              /* Same reasoning as the options above: once the rows move, the
+                 file this line describes is not the claim any more, so the
+                 line goes rather than going stale. */
+              directDone.rev === docRev ? (
               <DirectDownloadLine
                 format={format}
                 pricing={pricing}

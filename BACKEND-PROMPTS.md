@@ -33,6 +33,53 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 51 — Promote a finished preview to a real export, without rebuilding it
+
+**Why.** The owner hit this on 68 Sweetgum, 2026-12-23: build a packet, click
+Preview, watch it build the same document a second time. The frontend half is
+fixed (Export -> Preview now re-opens the file it just built, shipped
+2026-12-23). The other direction cannot be fixed from here.
+
+Preview -> Export still rebuilds, and must, because Export owes two things a
+preview job does not have:
+
+1. `exported_at` stamped. It is set as a side effect of a build and there is no
+   other way to set it.
+2. A shareable job. `POST /v1/claims/{id}/export/jobs/{job_id}/link` answers
+   `409 preview`, so a preview's file can never be sent.
+
+Both are bookkeeping. The bytes are already correct — `main.py` says so in its
+own docstring: *"`?preview=true` returns the IDENTICAL document with NO side
+effects ... the only difference is that nothing is recorded."* So an adjuster
+who previews first — which is the order the button exists to encourage — pays
+for a full second render of a file the server already has on disk.
+
+**The ask.** A way to turn a finished preview job into a real export in place,
+with no re-render. Shape is yours; the obvious one is
+
+`POST /v1/claims/{id}/export/jobs/{job_id}/promote` -> the job, now
+`preview: false`
+
+doing exactly what the end of a real build does and nothing else: stamp
+`exported_at` (first-write-wins, unchanged), flip the stored `preview` flag so
+the share-link route stops refusing it, and leave `storage_path`, `filename`,
+`size_bytes`, `finished_at` and `expires_at` as they are.
+
+**Guards worth having.** `409` if the job is not `done`, if it is already
+`preview: false`, or if the file has expired — the frontend will fall back to a
+normal build on any of those, so a refusal is cheap and a wrong promote is not.
+`404` if it is not the caller's job.
+
+**What it is NOT.** Not a way to export without stamping, and not a way to
+un-stamp. `exported_at` stays first-write-wins and irreversible.
+
+**Worth saying plainly:** this is a cost and latency fix, not a correctness one.
+Nothing is wrong today — the second build produces the right file. It just
+charges an adjuster a multi-minute wait and a full packet render for a document
+the server built minutes earlier and still holds.
+
+---
+
 ## 50 — The client sample: generic descriptions, because 49 is repriceable in a minute
 
 **Owner, 2026-12-18, and he is right:** the no-pricing PDF from ask 49 withholds
