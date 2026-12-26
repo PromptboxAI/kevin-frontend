@@ -82,6 +82,22 @@ the server built minutes earlier and still holds.
 
 ## 50 — The client sample: generic descriptions, because 49 is repriceable in a minute
 
+> **PARKED 2026-12-26, owner: "we can pause on the generic list. lets keep that as a
+> future need but we actually don't need it now."** Do NOT start this and do NOT
+> relay it. Nothing below is withdrawn or wrong — the reasoning still holds and the
+> spec is finished — it is simply not wanted yet. The two things that were waiting on
+> the owner stay unanswered and stay his: the vision-prompt change that would store a
+> `generic_name`, and the cost of backfilling ~11k live lines. When it unparks, the
+> counter-proposal never sent to the backend is: batch 100 descriptions per call
+> (~110 calls, not 11,000), key the output by item id rather than position, and note
+> that ONGOING cost is zero because the generic name rides the Vision call that
+> already runs.
+>
+> **Ask 49 is unaffected and stays live.** The pricing-off PDF shipped on 2026-12-17
+> and is in production; the Pricing toggle on screen 06 stays exactly as it is. The
+> plan to replace it with a Client Sample button beside Preview is parked with this
+> ask — no frontend change was ever made for it, so there is nothing to revert.
+
 **Owner, 2026-12-18, and he is right:** the no-pricing PDF from ask 49 withholds
 every number and still hands the reader *“KitchenAid 5.5 Quart Bowl-Lift Stand
 Mixer, New in Box”* 940 times over. Feed that list to any LLM and the prices
