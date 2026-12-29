@@ -33,6 +33,99 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 53 — Pricing-engine stability: measure the repeat rate, then cache comps and add a second vendor
+
+**Status: NOT RELAYED.** Step 0 is a read-only measurement and needs nobody.
+Steps 2 and 3 spend money — a second vendor contract, and a change to the
+daily spend ceiling — so those need the owner **in your session**. Nothing
+here is a go-ahead.
+
+**Why.** The service banner reports degraded pricing most days. Observed on
+the owner's live dashboard 2026-12-29. Rule 12b's two capacity codes
+(`quota_exhausted`, the hourly vendor rate limit, and `budget_exhausted`, our
+own daily spend cap) are firing on paying customers' work, not on edge cases.
+
+**There is no stable vendor to switch to, so stop looking for one.** Google
+sells no product-search API — Content API for Shopping is for merchants
+publishing their own inventory, not for searching anyone else's prices. That
+absence is the entire reason SerpApi and its peers exist, and every one of
+them resells the same scraped surface with the same fragility. Stability has
+to come from architecture.
+
+### 0. Measure first — this one is free and gates the rest
+
+Across the existing corpus, **what fraction of priced items share a normalised
+make + model with another item?** One query, no build. It sizes everything
+below: at a 10% repeat rate the cache is not worth writing, at 50% it is the
+single biggest lever we have. The owner's own account alone holds 7,131 items
+across 15 claims, and contents inventories repeat heavily — the same
+dishwasher, the same 65-inch TV, claim after claim.
+
+Report the number before building anything. Break it down by whether `model`
+is present, since description-only rows will cache far worse.
+
+### 1. A shared comp cache keyed by product identity
+
+- **Key:** normalised `mfr` + `model`, falling back to a normalised
+  description hash + `category` where no model exists.
+- **Global across accounts, not per claim.** That is the whole win. A comp is
+  a public retail price and carries no customer data, so there is nothing to
+  leak between tenants — but confirm that reading before shipping it.
+- **Store the selected listing's price AND its URL**, not just the number.
+  Rule 10 says provenance is what the adjuster is owed and the Source Link is
+  how they get it; a cached price with a dead link is worse than a fresh
+  search. Carry `comp_sample_size` through unchanged — `null` stays `null`.
+- **Age is already sanctioned.** Rule 10 deliberately says "a listing", never
+  "a live listing", because links go stale over months and the claim is about
+  what the price *is*. Suggest a 30-day TTL; the number is the owner's call.
+- **Never cache a hand-priced line.** It has no comps and carries the
+  adjuster's own `manual_source_url`.
+
+⚠️ **One question this raises that only the owner can answer.** Rule 9c, as
+amended 2026-12-03, charges the allowance when Kevin prices an item, and
+justifies it on the grounds that "the API spend is already incurred" — which
+is exactly why a file-priced import was made free. **A cache hit also runs
+zero vendor searches.** Does it still charge? My reading is yes, and the
+distinction is real: on a file-priced import the adjuster supplied the number,
+whereas on a cache hit Kevin supplied it, from work Kevin paid for earlier.
+Marginal cost is near zero; average cost is not. But that is a billing
+decision, not an engineering one, and it should be settled deliberately now
+rather than discovered in six months. Do not let a cache hit silently become
+free.
+
+### 2. A second vendor behind the first
+
+Rule 10 states the vendor is internal and named on no customer-facing surface,
+so adding or swapping one breaks nothing publicly.
+
+- Fail over on 429, 5xx and timeout. **Do not fail over on an empty result** —
+  no listings is a real answer, and retrying it against a second vendor just
+  doubles the spend to learn the same thing.
+- Per-vendor circuit breaker, so a dead vendor stops adding latency to every
+  request instead of being retried forever.
+- Record which vendor priced each line, internally. When one starts returning
+  worse comps we want to be able to tell.
+
+### 3. The daily cap is ours, and the trial shares it
+
+`budget_exhausted` is our own ceiling, not the vendor's. If it fires daily on
+paying work, it is sized for a smaller product than the one now running.
+
+**Separate the trial pool from the paid pool.** As it stands a burst of trial
+signups can throttle paying customers, which is exactly backwards. This may be
+the cheapest single fix on the page.
+
+### 4. The banner may be over-triggering
+
+The same dashboard read showed the degraded banner up while reporting *"our
+last 2 searches: 2 returned listings"* — a 100% success rate. Showing
+disruption rather than hiding it is deliberate and correct, and the banner
+should stay. But a warning that fires while searches are landing teaches
+people to ignore it, which costs us the one time it matters. Check the
+trigger's window and threshold.
+
+---
+
 ## 52 — Volume tiers, and a $1 charge at signup
 
 **Status: NOT RELAYED. Owner approval required IN YOUR SESSION.** This changes
@@ -73,7 +166,7 @@ one: it removes most of the pain on its own and needs no new Stripe price.
 |---|---:|---:|---:|
 | `pro` | 2,000 | 4,000 | **6,000** |
 | `pro_plus` | 5,000 | 10,000 | 15,000 |
-| `cat` | 12,000 | 24,000 | 36,000 |
+| `cat` | 9,000 | 18,000 | 27,000 |
 
 This is close to free to give away. COGS is incurred when an item is produced,
 not when a period closes — an unused item is pricing budget already collected
@@ -117,7 +210,7 @@ customer into credits.**
 | `trial` | $0 (plus the $1 below) | 250 **lifetime**, unchanged |
 | `pro` | $249/mo | 2,000, unchanged |
 | `pro_plus` *(new)* | $599/mo | 5,000 |
-| `cat` *(new)* | $1,299/mo | 12,000 |
+| `cat` *(new)* | $999/mo | 9,000 |
 | `enterprise` | custom | negotiated |
 
 What this needs:

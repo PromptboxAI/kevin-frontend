@@ -80,7 +80,7 @@ times to cover two spiky months.
 |---|---:|---:|---:|
 | `pro` | 2,000 | 4,000 | **6,000** |
 | `pro_plus` | 5,000 | 10,000 | 15,000 |
-| `cat` | 12,000 | 24,000 | 36,000 |
+| `cat` | 9,000 | 18,000 | 27,000 |
 
 **Why this is nearly free to give away.** COGS is incurred when an item is
 produced, not when a month ends. An unused item is pricing budget already
@@ -135,7 +135,7 @@ allowance (domain rule 9 survives intact).
 |---|---:|---:|---:|---:|---:|
 | **Pro** | $249/mo | 2,000 | $0.125 | $160 | 36% |
 | **Pro Plus** *(new)* | $599/mo | 5,000 | $0.120 | $400 | 33% |
-| **CAT** *(new)* | $1,299/mo | 12,000 | $0.108 | $960 | 26% |
+| **CAT** *(new)* | $999/mo | 9,000 | $0.111 | $720 | 28% |
 | **Enterprise** | custom | volume | — | — | — |
 
 Against the owner's real months:
@@ -144,7 +144,24 @@ Against the owner's real months:
 |---|---:|---:|---:|
 | Hansen alone (3,138) | $1,102.50 | **$599** (Pro Plus) | $503.50 |
 | Hansen + Sweetgum (4,844) | $2,382.00 | **$599** (Pro Plus) | $1,783.00 |
-| All nine (7,111) | $4,082.25 | **$1,299** (CAT) | $2,783.25 |
+| All nine (7,111) | $4,082.25 | **$999** (CAT) | $3,083.25 |
+
+**Why CAT is $999 for 9,000 and not $1,299 for 12,000** (owner asked which is
+mathematically correct, 2026-12-29). $999 at *12,000* is the one option that
+does not work — $960 of COGS against $999 is a **3.9% margin**, which is not a
+business. At 9,000 the same price holds **27.9%**, marginally better than
+$1,299/12,000's 26.1%, and it wins on three other counts:
+
+- **Tighter crossover.** Pro Plus plus credits equals CAT at 5,533 items/month,
+  against 5,933 at $1,299 — so fewer accounts are stranded buying credits
+  before the tier becomes the rational purchase.
+- **Rollover makes the smaller pool safe.** A 9,000 allowance banks to 18,000,
+  so the single-month ceiling is 27,000 — far past any real catastrophe month.
+  Rollover is precisely what lets the headline number come down.
+- **It is under four figures**, which matters because section 7 establishes
+  the CAT buyer as one travelling adjuster, not a firm. It also matches the
+  owner's own arithmetic: ten of them is $9,990/mo, the "$10k a month" he
+  sized the tier against.
 
 **Why the discount is shallow on purpose.** Each step is only ~4–10% off the
 effective rate below it. The tiers exist to make a large month *predictable*,
@@ -154,7 +171,7 @@ Pro-sized customer and cannibalise the base tier.
 ### Terms attached to the tiers
 
 1. **Month to month, switchable in both directions.** CAT work is seasonal.
-   Nobody commits to $1,299 permanently for a storm season, and a tier you
+   Nobody commits to $999 permanently for a storm season, and a tier you
    cannot leave is a tier nobody enters.
 2. **Upgrading mid-cycle is prorated and the allowance is topped up
    immediately** — the moment someone needs a bigger tier is the moment they
@@ -260,14 +277,14 @@ this document's own analysis:
 Contents is their responsibility. An **independent adjuster is NOT the
 market** — an IA does not work a contents claim on the carrier's behalf at
 their own expense. Consequence for the ladder: the "a solo IA on a $300–$700
-carrier fee schedule cannot carry $1,299" objection is **void**, because that
+carrier fee schedule cannot carry $999 a month" objection is **void**, because that
 person was never the customer. ⚠️ `design/CLAUDE.md` rule 9 still describes Pro
 as being "for individual independent adjusters", which reads against this.
 Flag it to the owner rather than relying on either wording; that file is his.
 
 **CAT stays a SOLO tier, beside Pro and Pro Plus — not an Enterprise or shop
 tier.** An earlier draft of this document recommended moving it next to
-Enterprise, on the assumption that $1,299 implies a firm. Wrong: the owner
+Enterprise, on the assumption that a four-figure price implies a firm. Wrong: the owner
 describes the CAT buyer as *"a traveling public adjuster going from cat to
 cat"* — one person, chasing catastrophes. Rare, not corporate. His own framing:
 *"probably isn't going to be that many people… but 10 out of the entire country
