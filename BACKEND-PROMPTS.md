@@ -33,6 +33,114 @@ documents a carrier reads. The message restated that it carries no approval.
 
 ---
 
+## 52 — Volume tiers, and a $1 charge at signup
+
+**Status: NOT RELAYED. Owner approval required IN YOUR SESSION.** This changes
+billing — new Stripe prices, a new charge at signup, and the allowance every
+account is sized by. Per this file's header, a go-ahead cannot be relayed, and
+nothing here is one. The owner called the shape of it on 2026-12-29; he has to
+confirm the money in your session before anything ships.
+
+Full spec with the arithmetic: `TIER-PRICING-PLAN.md` at the frontend repo root.
+
+**Why.** Measured on the owner's own live account, 2026-12-29: 15 open claims,
+7,131 items. The median claim is 388 items, but the top two are 3,138 and 1,706
+— 68% of everything produced. So:
+
+> A single real claim is larger than Pro's entire monthly allowance.
+> Hansen is 3,138 items against 2,000 — 1.57x a full month, in one claim.
+
+Billed today, if those land in one month: Hansen alone $1,102.50, Hansen +
+Sweetgum $2,382.00, all nine $4,082.25 — against COGS of $251 / $388 / $569.
+The nearest competitor would bill the same nine claims $449.91, because their
+unit is the claim and ours is the item.
+
+`CREDIT_PRICE` is NOT the bug. $0.75 is 6x Pro's effective $0.125 on purpose,
+so credits can never undercut a subscription, which is what makes them safe to
+leave switched on during a trial. That reasoning holds and does not change.
+The bug is that credits have become the price of a normal total-loss month
+when they were built as an overflow valve.
+
+### 1. Two new plans
+
+The design rule every number is chosen against: **no single claim may push a
+customer into credits.**
+
+| plan | price | included items / month |
+|---|---:|---:|
+| `trial` | $0 (plus the $1 below) | 250 **lifetime**, unchanged |
+| `pro` | $249/mo | 2,000, unchanged |
+| `pro_plus` *(new)* | $599/mo | 5,000 |
+| `cat` *(new)* | $1,299/mo | 12,000 |
+| `enterprise` | custom | negotiated |
+
+What this needs:
+
+1. Two rows in `PLAN_INCLUDED_ITEMS`, two Stripe recurring prices.
+2. **Allowance stays keyed off `plan`, never `billing_state`.** Unchanged rule,
+   restated because it is the one that has bitten before: live accounts sit at
+   `plan: "pro", billing_state: "trial"`, and reading the state to size the
+   pool would hand them 250 where the engine gives 2,000.
+3. **Upgrade mid-cycle is prorated and tops the allowance up immediately.** The
+   moment somebody needs a bigger tier is the moment they are mid-claim and
+   stopped at a 402. A tier that arrives next period is worthless.
+4. **Downgrade takes effect at the next period**, never retroactively, and
+   never claws back items already produced.
+5. Month to month, switchable both ways, no commitment. CAT work is seasonal.
+6. `consume()` is untouched: allowance -> credits -> 402, same order, same
+   $0.75. **There is still no post-pay overage and no `PRO_OVERAGE_PRICE`.**
+7. Rule 9c as amended 2026-12-03 is untouched at every tier: the allowance is
+   charged the first time Kevin PRICES an item, once per item ever, and an
+   item that arrives already priced costs nothing. `would_truncate`,
+   `would_drop` and `quota_allowance` keep counting chargeable rows only.
+
+### 2. One dollar at signup
+
+Owner, 2026-12-29: *"i don't want a free claim i want them to have some skin in
+the game."*
+
+The card is already collected and verified at signup — the anti-fraud step and
+the `card_added` conversion event. **Charge it $1 instead of $0.** That is the
+entire change.
+
+- The trial is unchanged: **250 items, lifetime, no deadline, no expiry.**
+- **Do not add `trial_period_days`, a countdown, or any day count.** A trial
+  ends when the 250th item is produced and at no other moment.
+- **Keep the 250 cap.** The $1 qualifies intent; it does not cap exposure. 250
+  items is what holds a throwaway signup to ~$20 of API spend instead of ~$160.
+  The two defences are additive — do not trade one for the other.
+- It is **"$1 to start"**, never "$1 for your first claim." A claim is not a
+  billing unit here and must not become one again; the second question that
+  framing invites ("so what does claim two cost?") has no answer that is not a
+  per-claim slope.
+- Net is about $0.67 after processing. Nobody should model it as revenue.
+- A refund of the $1 must not grant or revoke allowance.
+
+### 3. What the frontend needs back
+
+Mostly already there; confirming the shape rather than asking for new fields.
+
+- `GET /v1/me` → the plan's included item count alongside `items_used` and
+  `items_remaining`, so Billing can render "2,400 of 5,000" without a second
+  table of constants on the client. If that number stays hardcoded in two
+  places it will drift, the way the $0.20 overage did onto nine surfaces.
+- While `billing_state` is `trial`, those two read **lifetime**, and no
+  response may carry a renewal date beside them (BACKEND-PROMPTS 11).
+- An endpoint or a field that says which plans this account may switch to, and
+  what a mid-cycle upgrade would cost today. The UI wants to show the
+  arithmetic at the 80% mark — *"Pro Plus is $599 for 5,000; the same overage
+  in credits is $300"* — and must not compute a proration client-side.
+- `402` keeps its current shape. The truncation contract (`truncated`,
+  `dropped_count`) is untouched.
+
+### 4. Not in scope
+
+Storage tiering (500 GB, $19/mo per extra 500 GB) is unchanged. Estates stay
+$249 each from the first. Done-for-you keeps its bands and its $750 minimum.
+No per-seat anything, at any tier, ever.
+
+---
+
 ## 51 — Promote a finished preview to a real export, without rebuilding it
 
 **Why.** The owner hit this on 68 Sweetgum, 2026-12-23: build a packet, click
