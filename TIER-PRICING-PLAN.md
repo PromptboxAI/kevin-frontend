@@ -57,7 +57,7 @@ when they were designed as an overflow valve for an edge case.
 
 ---
 
-## 2. The rule the tiers are designed against
+## 2. The rule every number is designed against
 
 > **No single claim may push a customer into credits.**
 
@@ -66,7 +66,65 @@ satisfy it against real observed claim sizes, not against a guess.
 
 ---
 
-## 3. The tiers
+## 3. Rollover — the primary fix
+
+**Owner's call, 2026-12-29.** The ratio was never the problem; the *shape* was.
+Nobody needs 5,000 items every month. They need 5,000 in the month a total loss
+lands and 800 for the rest of the year, and a monthly tier bills them twelve
+times to cover two spiky months.
+
+> **Unused allowance carries forward, capped at 2x the plan's monthly
+> allowance.**
+
+| plan | monthly | may bank up to | ceiling in one month |
+|---|---:|---:|---:|
+| `pro` | 2,000 | 4,000 | **6,000** |
+| `pro_plus` | 5,000 | 10,000 | 15,000 |
+| `cat` | 12,000 | 24,000 | 36,000 |
+
+**Why this is nearly free to give away.** COGS is incurred when an item is
+produced, not when a month ends. An unused item is pricing budget already
+collected and never spent — carrying it forward defers when the margin is
+recognised, it does not hand anything over. The 2x cap is what bounds the
+liability, and it is the only reason a cap exists at all.
+
+Worked against the owner's own account: one quiet month at the 388-item median
+banks ~1,600. The next month's 2,000 plus that bank is 3,600 — which covers
+Hansen, the largest real claim in the account, **on Pro, with no upgrade and no
+credits.**
+
+### Rules
+
+1. **Consumption order: current month, then bank, then credits, then 402.**
+   The bank is a spike reserve, so it must not drain in a normal month.
+2. **No rollover while `billing_state` is `trial`.** The 250 is already a
+   lifetime pool; there is nothing periodic to carry.
+3. **An upgrade keeps the bank.** Those are items already paid for.
+4. **A downgrade caps the bank to the new plan's 2x ceiling**, at the next
+   period, and never claws back items already produced.
+5. **The bank is forfeited on cancellation** — not refundable, not
+   transferable, not cash.
+6. Rule 9c is untouched: the allowance is charged the first time Kevin PRICES
+   an item, once per item ever, and an item that arrives already priced costs
+   nothing. Deleting an item still restores nothing, bank included.
+
+### The trade, stated plainly
+
+Rollover cannibalises both credit revenue and tier upgrades, and that is the
+point. The Hansen month goes from $1,102.50 to **$249** for anyone carrying a
+bank. We are trading ARPU for the removal of the single worst billing surprise
+in the product, in a market where the nearest competitor charges $49.99 a
+claim. Most accounts should never need a tier at all — which is the intended
+outcome, not a leak.
+
+---
+
+## 4. The tiers — the overflow behind rollover
+
+Behind rollover, not in front of it. Most accounts should land on Pro and stay
+there; these exist for a NEW account with no bank yet, for a sustained rate
+that is genuinely above 2,000 a month rather than merely spiky, and for the
+travelling CAT adjuster of section 7.
 
 Flat monthly, unchanged in kind. **No per-claim price, no per-seat price, no
 third concept** — the metered dimension is still items, there is still one
@@ -110,7 +168,7 @@ Pro-sized customer and cannibalise the base tier.
 
 ---
 
-## 4. The $1 start
+## 5. The $1 start
 
 **Owner, 2026-12-29:** *"i don't want a free claim i want them to have some
 skin in the game."* Agreed on the substance. One wording change, and the
@@ -152,7 +210,7 @@ their *unit* is not, which is the whole point of the wording rule above.
 
 ---
 
-## 5. Page changes
+## 6. Page changes
 
 ### `/pricing`
 - The tier table goes from two columns to four: **Pro · Pro Plus · CAT ·
@@ -193,17 +251,50 @@ their *unit* is not, which is the whole point of the wording rule above.
 
 ---
 
-## 6. Open question for the owner
+## 7. Who this is for, and what the owner settled
 
-The tiers are sized against observed claim **sizes**, not a measured monthly
-**cadence** — the 15 claims above accumulated over an unknown window. If the
-real rate is, say, two total losses a month every month, CAT at 12,000 may be
-the common tier rather than the rare one, and the ladder should be re-cut
-around that. Worth answering before this ships.
+Answered by the owner, 2026-12-29, correcting earlier working assumptions in
+this document's own analysis:
+
+**The buyer is the public adjuster, or the insured where there is no PA.**
+Contents is their responsibility. An **independent adjuster is NOT the
+market** — an IA does not work a contents claim on the carrier's behalf at
+their own expense. Consequence for the ladder: the "a solo IA on a $300–$700
+carrier fee schedule cannot carry $1,299" objection is **void**, because that
+person was never the customer. ⚠️ `design/CLAUDE.md` rule 9 still describes Pro
+as being "for individual independent adjusters", which reads against this.
+Flag it to the owner rather than relying on either wording; that file is his.
+
+**CAT stays a SOLO tier, beside Pro and Pro Plus — not an Enterprise or shop
+tier.** An earlier draft of this document recommended moving it next to
+Enterprise, on the assumption that $1,299 implies a firm. Wrong: the owner
+describes the CAT buyer as *"a traveling public adjuster going from cat to
+cat"* — one person, chasing catastrophes. Rare, not corporate. His own framing:
+*"probably isn't going to be that many people… but 10 out of the entire country
+is 10k a month which we'll happily take."* Price it for the individual, expect
+a small count, and do not bury it under Enterprise.
+
+**The fee base is what is COLLECTED, not RCV produced.** This kills any
+"Kevin costs X% of your fee" arithmetic run off a worksheet total — depreciation
+withheld, ACV-first payments and policy limits all sit in between. Measured on
+his own claims: Hansen produced $415,588 of RCV and paid about **$16k at 6%**;
+Sweetgum produced $409,036 and paid about **$10k**. So Pro Plus at $599 is
+roughly **3.7% of the fee on a Hansen**, not the ~1.5% an RCV-based reading
+suggested. Still defensible against the 3–8% a professional tool in this trade
+normally costs — but it is not a rounding error, and no customer-facing surface
+should imply it is. The rate also varies by claim, negotiated percentage and
+policy limits; 6% happens, so treat 8–10% as typical rather than given.
+
+### Still open
+
+Monthly **cadence**. The 15 claims measured above accumulated over a window
+that is not visible from the claims list, and rollover's whole value depends on
+the ratio of quiet months to spiky ones. If a quiet month is rare, the bank
+rarely fills and the tiers carry more weight than section 3 assumes.
 
 ---
 
-## 7. Guards
+## 8. Guards
 
 `check-domain-rules.py` already greps for per-seat and per-claim language and
 for a dead free-claim offer. When this ships it needs two additions:

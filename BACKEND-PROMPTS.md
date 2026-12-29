@@ -61,7 +61,53 @@ leave switched on during a trial. That reasoning holds and does not change.
 The bug is that credits have become the price of a normal total-loss month
 when they were built as an overflow valve.
 
-### 1. Two new plans
+### 1. Rollover — the primary change, and the one to build first
+
+**Owner's call, 2026-12-29.** If only one thing in this ask ships, make it this
+one: it removes most of the pain on its own and needs no new Stripe price.
+
+> **Unused allowance carries forward, capped at 2x the plan's monthly
+> allowance.**
+
+| plan | monthly | may bank up to | ceiling in one month |
+|---|---:|---:|---:|
+| `pro` | 2,000 | 4,000 | **6,000** |
+| `pro_plus` | 5,000 | 10,000 | 15,000 |
+| `cat` | 12,000 | 24,000 | 36,000 |
+
+This is close to free to give away. COGS is incurred when an item is produced,
+not when a period closes — an unused item is pricing budget already collected
+and never spent, so carrying it forward defers when margin is recognised
+rather than handing anything over. The 2x cap is the only reason a cap exists.
+
+Measured against the owner's account: one quiet month at his 388-item median
+banks ~1,600. Next month's 2,000 plus that bank is 3,600, which covers Hansen
+— the largest real claim he has — **on Pro, no upgrade, no credits.**
+
+1. **Consumption order: current period, then bank, then credits, then 402.**
+   The bank is a spike reserve and must not drain in a normal month. Same 402
+   at the end; `consume()` gains a step, it does not change shape.
+2. **No rollover while `billing_state` is `trial`.** The 250 is already a
+   lifetime pool — there is nothing periodic to carry. Do not let a banked
+   balance appear on a trial account.
+3. **An upgrade keeps the bank** (already-paid items). **A downgrade caps it to
+   the new plan's 2x ceiling at the next period**, and never claws back items
+   already produced.
+4. **Forfeited on cancellation** — not refundable, transferable, or cash.
+5. `current_period()` currently snapshots `PLAN_INCLUDED_ITEMS[plan]` onto a
+   fresh `billing_periods` row. Rollover means that row needs the carried
+   balance too, and the carry has to be computed from the period that just
+   closed rather than recomputed from history every read.
+6. Rule 9c is untouched: charged the first time Kevin PRICES an item, once per
+   item ever, already-priced items free, and **deleting an item still restores
+   nothing — bank included.**
+
+**Known trade, and it is intended:** this cannibalises credit revenue and tier
+upgrades. The Hansen month drops from $1,102.50 to $249 for anyone carrying a
+bank. Most accounts should never need a tier, which is the outcome the owner
+wants, not a leak.
+
+### 2. Two new plans
 
 The design rule every number is chosen against: **no single claim may push a
 customer into credits.**
@@ -94,7 +140,7 @@ What this needs:
    item that arrives already priced costs nothing. `would_truncate`,
    `would_drop` and `quota_allowance` keep counting chargeable rows only.
 
-### 2. One dollar at signup
+### 3. One dollar at signup
 
 Owner, 2026-12-29: *"i don't want a free claim i want them to have some skin in
 the game."*
@@ -116,7 +162,7 @@ entire change.
 - Net is about $0.67 after processing. Nobody should model it as revenue.
 - A refund of the $1 must not grant or revoke allowance.
 
-### 3. What the frontend needs back
+### 4. What the frontend needs back
 
 Mostly already there; confirming the shape rather than asking for new fields.
 
@@ -133,7 +179,7 @@ Mostly already there; confirming the shape rather than asking for new fields.
 - `402` keeps its current shape. The truncation contract (`truncated`,
   `dropped_count`) is untouched.
 
-### 4. Not in scope
+### 5. Not in scope
 
 Storage tiering (500 GB, $19/mo per extra 500 GB) is unchanged. Estates stay
 $249 each from the first. Done-for-you keeps its bands and its $750 minimum.
