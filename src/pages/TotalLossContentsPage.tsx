@@ -116,9 +116,16 @@ export default function TotalLossContentsPage() {
               Holiday photos, social media, a business&rsquo;s marketing shots &mdash; a wide frame
               establishes that a room had furniture in it. It does not establish which television
               was on the wall, and a replacement price has to survive a desk adjuster asking exactly
-              that. One photograph backs at most one item here, so{' '}
-              <strong>items never outnumber photographs</strong>. If a tool tells you a single
-              living-room photo produced thirty priced lines, ask where the model numbers came from.
+              that. <strong>One photograph backs at most one item</strong>, so the lines Kevin
+              builds from photographs never outnumber the photographs they came from. If a tool
+              tells you a single living-room photo produced thirty priced lines, ask where the model
+              numbers came from.
+            </p>
+            <p>
+              The written path is the declared exception, and it is the whole subject of this page:
+              a list imports with <em>no</em> photographs at all, so a total loss built that way has
+              many items and no photo count to measure them against. That is a different route in,
+              stated up front &mdash; not a photograph quietly producing thirty lines.
             </p>
           </EvidenceCallout>
         </section>

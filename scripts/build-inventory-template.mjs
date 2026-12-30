@@ -1,7 +1,19 @@
 /**
- * Writes public/templates/contents-inventory-template.{csv,xlsx}.
+ * Writes TWO templates into public/templates/, both .csv and .xlsx:
+ *
+ *   contents-inventory-template.*            for the INSURED  -- no price
+ *   contents-inventory-template-adjuster.*   for the ADJUSTER -- with price
  *
  *   node scripts/build-inventory-template.mjs
+ *
+ * WHY TWO. A price column is right for one audience and wrong for the other,
+ * and under rule 9c that is no longer only an accuracy question. A price in
+ * the file is treated as the adjuster's own figure: it costs no allowance
+ * BECAUSE Kevin never prices that line. So a homeowner typing what they paid
+ * for a sofa in 2019 does not get a number the engine would have corrected --
+ * they get a number that ships to the carrier unexamined. The insured template
+ * therefore stays priceless; the adjuster template -- filled in by someone who
+ * knows what RCV means, or produced by a Kevin export -- carries it.
  *
  * WHY IT IS GENERATED AND NOT CHECKED IN BY HAND. The columns ARE the
  * importer's mappable fields, read from src/lib/import-rules.ts at build time.
@@ -41,17 +53,16 @@ if (!mappable) throw new Error('import-rules.ts: MAPPABLE not found')
 /**
  * PRICE FIELDS ARE LEFT OUT, ON PURPOSE. This template is filled in by the
  * INSURED (see InventoryTemplatePage), and a price column there invites what
- * they paid or what they think an item is worth -- not a replacement cost. The
- * importer still maps a price column from an adjuster's own file or a Kevin
- * export (BACKEND-PROMPTS 28); it just is not offered to a homeowner.
+ * they paid or what they think an item is worth -- not a replacement cost.
+ * They are offered in the ADJUSTER template instead, which is the file the
+ * importer was given a price column for (BACKEND-PROMPTS 28).
  */
 const priceFields = /export const PRICE_FIELDS[^=]*=\s*\[([^\]]*)\]/.exec(rules)
 if (!priceFields) throw new Error('import-rules.ts: PRICE_FIELDS not found')
 const EXCLUDED = [...priceFields[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
 
-const FIELDS = [...mappable[1].matchAll(/'([a-z_]+)'/g)]
-  .map((m) => m[1])
-  .filter((f) => !EXCLUDED.includes(f))
+const ALL_FIELDS = [...mappable[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+const FIELDS = ALL_FIELDS.filter((f) => !EXCLUDED.includes(f))
 
 const labels = /const FIELD_LABEL: Record<MappableField, string> = \{([\s\S]*?)\n\}/.exec(page)
 if (!labels) throw new Error('ImportPage.tsx: FIELD_LABEL not found')
@@ -59,7 +70,7 @@ const LABEL = Object.fromEntries(
   [...labels[1].matchAll(/(\w+):\s*'([^']+)'/g)].map((m) => [m[1], m[2]]),
 )
 
-for (const f of FIELDS) {
+for (const f of ALL_FIELDS) {
   if (!LABEL[f]) throw new Error(`no label for mappable field "${f}"`)
 }
 
@@ -69,10 +80,22 @@ for (const f of FIELDS) {
  * before describing what was in it.
  */
 const ORDER = ['room', 'description', 'quantity', 'make_mfr', 'model_number', 'age_years', 'category']
-const missing = FIELDS.filter((f) => !ORDER.includes(f))
-if (missing.length) throw new Error(`mappable field(s) not in ORDER: ${missing.join(', ')}`)
 
-const HEADERS = ORDER.filter((f) => FIELDS.includes(f)).map((f) => LABEL[f])
+/** Price fields go last: optional, and the widest columns. */
+const PRICE_ORDER = ['rcv', 'manual_source_url']
+
+/**
+ * The guard spans BOTH lists. A new mappable field landing in neither is one
+ * the importer recognises and no template offers -- the silent drift this
+ * generator exists to prevent, which a second template made easier to miss.
+ */
+const placed = [...ORDER, ...PRICE_ORDER]
+const missing = ALL_FIELDS.filter((f) => !placed.includes(f))
+if (missing.length) throw new Error(`mappable field(s) placed in no template: ${missing.join(', ')}`)
+
+const headersFor = (fields) => fields.map((f) => LABEL[f])
+const INSURED = headersFor(ORDER.filter((f) => FIELDS.includes(f)))
+const ADJUSTER = headersFor(placed.filter((f) => ALL_FIELDS.includes(f)))
 
 mkdirSync(OUT, { recursive: true })
 
@@ -80,8 +103,7 @@ mkdirSync(OUT, { recursive: true })
 
 const csvCell = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
 // A BOM so Excel opens it as UTF-8 rather than mangling an accented description.
-const csv = '﻿' + HEADERS.map(csvCell).join(',') + '\r\n'
-writeFileSync(join(OUT, 'contents-inventory-template.csv'), csv, 'utf8')
+const csvFor = (headers) => '﻿' + headers.map(csvCell).join(',') + '\r\n'
 
 /* ── XLSX ────────────────────────────────────────────────────────────────── */
 
@@ -116,11 +138,12 @@ const col = (i) => {
 }
 
 // One row of inline strings. `t="inlineStr"` avoids a sharedStrings part.
-const cells = HEADERS.map(
+const partsFor = (headers) => {
+const cells = headers.map(
   (h, i) => `<c r="${col(i)}1" t="inlineStr" s="1"><is><t>${xmlEsc(h)}</t></is></c>`,
 ).join('')
 
-const PARTS = [
+return [
   [
     '[Content_Types].xml',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -177,6 +200,7 @@ const PARTS = [
       `</worksheet>`,
   ],
 ]
+}
 
 /** A ZIP with STORED entries: no compressor, just CRC-32 and offsets. */
 function zip(parts) {
@@ -240,9 +264,16 @@ function zip(parts) {
   return Buffer.concat([...locals, centralBuf, end])
 }
 
-const xlsx = zip(PARTS)
-writeFileSync(join(OUT, 'contents-inventory-template.xlsx'), xlsx)
+function emit(basename, headers, who) {
+  const csv = csvFor(headers)
+  const xlsx = zip(partsFor(headers))
+  writeFileSync(join(OUT, `${basename}.csv`), csv, 'utf8')
+  writeFileSync(join(OUT, `${basename}.xlsx`), xlsx)
+  console.log(`${who}`)
+  console.log(`  columns: ${headers.join(' | ')}`)
+  console.log(`  wrote:   public/templates/${basename}.csv (${csv.length} bytes)`)
+  console.log(`  wrote:   public/templates/${basename}.xlsx (${xlsx.length} bytes)`)
+}
 
-console.log(`columns: ${HEADERS.join(' | ')}`)
-console.log(`wrote:   public/templates/contents-inventory-template.csv (${csv.length} bytes)`)
-console.log(`wrote:   public/templates/contents-inventory-template.xlsx (${xlsx.length} bytes)`)
+emit('contents-inventory-template', INSURED, 'insured  (no price)')
+emit('contents-inventory-template-adjuster', ADJUSTER, 'adjuster (with price)')

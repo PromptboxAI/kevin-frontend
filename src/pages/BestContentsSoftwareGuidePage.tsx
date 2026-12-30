@@ -166,7 +166,9 @@ export default function BestContentsSoftwareGuidePage() {
               <strong>does the tool ever report more items than you took photographs?</strong> On a
               contents claim some frames are context, some are a second angle of something already
               counted, and some are unreadable &mdash; so the honest item count is at or below the
-              photo count. A number above it has to come from somewhere.
+              photo count. A number above it has to come from somewhere. Apply it to a claim built
+              from photographs: an inventory typed or imported from a written list has no
+              photographs to count against, which is a declared route rather than a failed test.
             </p>
           </EvidenceCallout>
         </section>

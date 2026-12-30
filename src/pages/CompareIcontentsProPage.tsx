@@ -44,7 +44,7 @@ const READ_ON = '27 October 2026'
 const FAQS: Faq[] = [
   {
     q: 'What is the main difference between Kevin and iContentsPro?',
-    a: 'Where the line items come from. iContentsPro advertises breaking a single photograph — a crowded shelf, a packed drawer, a room — into every item inside it, each priced as its own line. Kevin works from item-level evidence: several photographs of one object become at most one line, so items never outnumber photographs.',
+    a: 'Where the line items come from. iContentsPro advertises breaking a single photograph — "a crowded shelf, a packed drawer, a closet floor" — into every item inside it, each priced as its own line. Kevin works from item-level evidence: several photographs of one object become at most one line, so a photo-built claim never has more items than photographs.',
   },
   {
     q: 'Is one photo per item slower?',
@@ -52,7 +52,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'How can I test the difference myself?',
-    a: 'Count. Run the same set of photographs through both and compare the item count to the photo count. On a real contents claim some frames are context, some are a second angle of something already counted, and some are unreadable — so an honest item count sits at or below the photo count. A number above it came from somewhere, and it is worth knowing where before a desk reviewer asks.',
+    a: 'Count. Run the same set of photographs through both and compare the item count to the photo count. Some frames are context, some are a second angle of something already counted, and some are unreadable — so an honest item count sits at or below the photo count. A number above it came from somewhere, and it is worth knowing where before a desk reviewer asks. The test applies to claims built from photographs: an inventory imported from a written list has no photographs at all, in Kevin or anywhere else.',
   },
   {
     q: 'Can the insured build the inventory themselves?',
@@ -87,7 +87,7 @@ export default function CompareIcontentsProPage() {
 
         <DirectAnswer
           question="What is the difference between Kevin and iContentsPro?"
-          answer="iContentsPro expands one photograph — a shelf, a drawer, a room — into a priced line for every item it contains. Kevin works the other way: several photographs of one object become at most one line, so items never outnumber photographs."
+          answer="iContentsPro expands one photograph — a shelf, a drawer, a closet floor — into a priced line for every item it contains. Kevin works the other way: several photographs of one object become at most one line, so a claim built from photographs never has more items than photographs."
         >
           <p>
             <strong>Everything attributed to iContentsPro here is quoted from their own public
@@ -138,11 +138,19 @@ export default function CompareIcontentsProPage() {
           <EvidenceCallout>
             <p>
               <strong>One arithmetic check settles more than any feature grid: does the tool ever
-              report more items than you took photographs?</strong> On a real contents claim some
-              frames are context, some are a second angle of something already counted, and some
-              are unreadable &mdash; so the honest item count sits at or below the photo count.
-              Kevin&rsquo;s canonical demo claim is 60 photographs to 57 items, and it can never
-              run the other way. A number above the photo count has to come from somewhere.
+              report more items than you took photographs?</strong> Run it on a claim built from
+              photographs. Some frames are context, some are a second angle of something already
+              counted, and some are unreadable &mdash; so the honest item count sits at or below the
+              photo count. Kevin&rsquo;s canonical demo claim is 60 photographs to 57 items, and on
+              that route it can never run the other way. A number above the photo count has to come
+              from somewhere.
+            </p>
+            <p>
+              <strong>One fair exception, ours included:</strong> an inventory imported from a
+              written list has no photographs at all, so items plainly outnumber them. That is a
+              declared route with no photo evidence in it rather than a photograph being stretched
+              to cover thirty lines &mdash; so apply the test to photo-built claims, which is where
+              the two approaches actually differ.
             </p>
           </EvidenceCallout>
           <ComparisonTable

@@ -36,7 +36,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'How many line items should one photograph produce?',
-    a: 'At most one. Items on a claim are always at or below the photograph count, because some frames are context shots, close-ups of an item already counted, or duplicates. Any tool reporting more items than photographs is counting objects in a scene rather than building claim lines.',
+    a: 'At most one. On a claim built from photographs the item count is always at or below the photograph count, because some frames are context shots, close-ups of an item already counted, or duplicates. A tool reporting more items than photographs from a photo shoot is counting objects in a scene rather than building claim lines — as distinct from a written import, which has no photographs to count at all.',
   },
   {
     q: 'What makes a photograph identifiable?',

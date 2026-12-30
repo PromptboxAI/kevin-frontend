@@ -134,9 +134,11 @@ export default function CompareContentsTeamPage() {
           </p>
           <EvidenceCallout>
             <p>
-              The consequence to test for is simple arithmetic. In Kevin{' '}
-              <strong>items never outnumber photographs</strong>, because a set becomes at most one
-              line and context shots become none. If a tool reports more items than you took
+              The consequence to test for is simple arithmetic. On a Kevin claim built from
+              photographs, <strong>items never outnumber photographs</strong>, because a set
+              becomes at most one line and context shots become none. (An inventory imported from a
+              written list carries no photographs at all &mdash; a separate route, not an
+              exception to this one.) If a tool reports more items than you took
               pictures, that is worth understanding before the schedule goes to a desk reviewer.
             </p>
           </EvidenceCallout>
