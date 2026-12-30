@@ -13,6 +13,45 @@ of it, and the first is legal.
 
 ---
 
+---
+
+## 0. Read this first — what is already known
+
+⚠️ **`COMPETITOR-ICONTENTSPRO.md` section 7 ("How the economics work", audited
+27 October 2026) covers much of this ground already.** Read it before doing any
+competitive research for this project. A research pass run without it in hand
+produced two false "new findings" on 2026-12-29 — a quote reported as removed
+from their site that was live and verbatim all along, and a pricing table
+reported as "restructured" whose every figure was already in that file. Both
+errors came from having no baseline to diff against.
+
+What that audit established, which bears directly on the plan below:
+
+- Their scale: **50+ Google Play installs, 2 App Store ratings**, developer
+  Hogan LLC / "Hogan3, LLC". No published terms of service and no privacy
+  policy — every legal URL 404s.
+- Their per-claim pricing is therefore **a hypothesis, not a tested price**. A
+  tier advertising 100 claims a month has not met 100 claims a month.
+- App Store 1.2.4 (Aug 2025) added "an Enterprise Plan with higher usage
+  limits", so per-item ceilings exist but are absent from the pricing page.
+- The audit's own conclusion on method: *"a cached catalogue would explain the
+  gap better than anything else visible"* — inferred from economics, never
+  confirmed.
+
+**That last inference now looks wrong, and the correction is the reason this
+plan matters.** Their support page tells users *"If only some vendors fail, the
+vendor site may be rate-limited — try again in 10 minutes."* That is live
+per-item vendor retrieval hitting throttling — our architecture and our exact
+failure mode, not a catalogue lookup. So the likeliest picture is live
+retrieval that does not scale, unexposed so far because the volume to expose it
+does not exist.
+
+**Which means no competitor appears to hold a caching or catalogue layer.**
+This is not parity work. It is the one place where a flat per-claim price is
+structurally unable to follow.
+
+---
+
 ## 1. "Sites that allow it" is a nearly empty set
 
 Among major retailers this is close to zero. Scraping product catalogues is
