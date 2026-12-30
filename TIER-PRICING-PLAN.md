@@ -163,6 +163,26 @@ $1,299/12,000's 26.1%, and it wins on three other counts:
   owner's own arithmetic: ten of them is $9,990/mo, the "$10k a month" he
   sized the tier against.
 
+**$1,299 for 9,000 was considered and rejected** (owner confirmed $999, 2026-12-29).
+It is the margin-maximising option by a wide gap — $0.1443 an item, $579 margin,
+**44.6%**, against $999's 27.9%; roughly $320/mo more per customer, or ~$38k a
+year across the ten the owner expects. It was turned down on one ground: at
+$1,299 the effective rate is **higher than Pro Plus's $0.1198**, so the larger
+tier would charge more per item than the smaller one. A reader divides price by
+included items, and on a page whose pitch is transparency an inverted curve
+reads as a penalty for buying more and invites "why would I upgrade". That is an
+optics judgement, not an arithmetic one, and it was made deliberately.
+
+**The margin answer is the comp cache, not the price.** CAT is structurally the
+thinnest tier — a travelling catastrophe adjuster self-selects as a heavy user,
+so expect utilisation near the cap, whereas most Pro subscribers never approach
+2,000. Every margin in the table above is stated at FULL utilisation, which
+means Pro's realised margin runs well above 35.7% and CAT's sits close to
+27.9%. But CAT is also the highest-volume tier, so it gains most from BACKEND-PROMPTS
+53: at a 20% cache hit rate $999/9,000 earns 42.3%, at 40% it earns **56.8%** —
+more than the greedier $1,299 earns today. Which is another reason ask 53's
+step-zero measurement should land before anyone revisits these numbers.
+
 **Why the discount is shallow on purpose.** Each step is only ~4–10% off the
 effective rate below it. The tiers exist to make a large month *predictable*,
 not cheap — a steeper curve would make Pro Plus the rational purchase for a
