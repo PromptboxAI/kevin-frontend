@@ -39,7 +39,7 @@ import {
  * so plainly -- see "Choose iContentsPro if".
  */
 
-const READ_ON = '27 October 2026'
+const READ_ON = '29 December 2026'
 
 const FAQS: Faq[] = [
   {
@@ -60,7 +60,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'How do the two charge?',
-    a: 'Differently in kind. Their published plans are per claim and per pack — a single claim, monthly 3- and 6-claim packs, and tiers above that. Kevin is $249 a month flat with unlimited claims and 2,000 line items included; the metered dimension is items, not claims, and there are no seats.',
+    a: 'Differently in kind, on two axes. Their published plans meter CLAIMS — $1 to sign up then $49.99 a claim, or monthly 3- and 6-claim packs with $39 for extras — and they also meter USERS, with tiers capped at 1, 5 and 25, and an enterprise tier adding a per-user charge. Kevin meters neither: $249 a month flat, unlimited claims, 2,000 line items included, and no user count at all, so a second adjuster costs nothing. Work out your own volume and headcount against both.',
   },
   {
     q: 'Is this comparison impartial?',
@@ -174,8 +174,8 @@ export default function CompareIcontentsProPage() {
               ],
               [
                 'Pricing model',
-                'Per claim, and in monthly claim packs',
-                '$249/mo flat, unlimited claims, 2,000 line items included',
+                '$1 signup then $49.99 a claim; monthly 3- and 6-claim packs; tiers that cap users at 1, 5, then 25',
+                '$249/mo flat, unlimited claims, 2,000 line items, no user cap',
               ],
               [
                 'Depreciation',
@@ -184,6 +184,23 @@ export default function CompareIcontentsProPage() {
               ],
             ]}
           />
+        </section>
+
+        <section className="k-seosec">
+          <h2>They meter claims and users. We meter neither.</h2>
+          <p>
+            Worth separating from the photo question, because it bites at a different moment. Their
+            published tiers cap how many people can be in the account &mdash; one user, then five,
+            then twenty-five &mdash; and charge by the claim on top. Ours cap neither: a second
+            adjuster is free, and a heavy month costs the same as a quiet one until you pass the
+            item allowance.
+          </p>
+          <p>
+            That is a position rather than a criticism. We do not sell seats because an adjuster who
+            brings in a colleague should not pay twice for the same software, and per-claim pricing
+            charges most for the week that is already hardest. But it is checkable arithmetic, so do
+            it against your own headcount and caseload rather than taking either side&rsquo;s word.
+          </p>
         </section>
 
         <section className="k-seosec">
