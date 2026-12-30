@@ -2,6 +2,13 @@ import { Link } from 'react-router-dom'
 import Seo from '../components/Seo'
 import { I, Icon } from '../components/Icon'
 import { MktFooter, MktNav } from '../components/MarketingChrome'
+import {
+  CLAIM_SIZE_NOTE,
+  INCLUDED_ITEMS_TEXT,
+  METER_NOTE,
+  START_CTA,
+  TIER_PRICING_LIVE,
+} from '../lib/plans'
 import { MktROISection, MktSocialProof } from './LandingPage'
 
 /**
@@ -151,6 +158,59 @@ const FAQ_JSON_LD = {
   })),
 }
 
+/**
+ * The staged tiers. Behind rollover, not in front of it: most accounts should
+ * land on Pro and stay there, so Pro keeps `primary` and these two never do.
+ * Feature lists are deliberately short -- at four columns a long list is
+ * unreadable, and what a buyer needs here is the allowance and who it is for.
+ */
+const STAGED_TIERS: typeof TIERS = [
+  {
+    id: 'pro_plus',
+    name: 'Pro Plus',
+    tag: 'A sustained rate above 2,000 a month.',
+    price: 599,
+    suffix: '/mo',
+    blurb:
+      'Everything in Pro, with 5,000 line items a month included. For a caseload that is genuinely bigger month after month — not merely spiky.',
+    cta: 'Start for $1',
+    primary: false,
+    features: [
+      ['Everything in Pro', true],
+      ['5,000 line items a month included', true],
+      ['Unused allowance carries forward, up to 10,000 banked', true],
+      ['Credits at $0.75 an item past allowance and bank', true],
+      ['Switch tiers either way, month to month', true],
+    ],
+  },
+  {
+    id: 'cat',
+    name: 'CAT',
+    // Section 7: ONE travelling public adjuster, never a firm or a seat count.
+    tag: 'One adjuster, catastrophe to catastrophe.',
+    price: 999,
+    suffix: '/mo',
+    blurb:
+      'For a deployment season. 9,000 line items a month included, and because allowance banks, a storm month can draw on the quiet ones before it.',
+    cta: 'Start for $1',
+    primary: false,
+    features: [
+      ['Everything in Pro Plus', true],
+      ['9,000 line items a month included', true],
+      ['Unused allowance carries forward, up to 18,000 banked', true],
+      ['Up to 27,000 items in a single month from the bank', true],
+      ['Month to month — leave when the season ends', true],
+    ],
+  },
+]
+
+/**
+ * What the page actually renders. Enterprise stays last in both cases.
+ */
+const SHOWN_TIERS: typeof TIERS = TIER_PRICING_LIVE
+  ? [TIERS[0], ...STAGED_TIERS, TIERS[1]]
+  : TIERS
+
 export default function PricingPage() {
   return (
     <div className="k-landing">
@@ -190,16 +250,34 @@ export default function PricingPage() {
               marginRight: 'auto',
             }}
           >
-            A flat monthly price, the way you already pay for Xactimate. $249 covers 2,000 line
-            items a month — more claims than most adjusters write — and past that you top up with
+            A flat monthly price, the way you already pay for Xactimate. $249 covers{' '}
+            {INCLUDED_ITEMS_TEXT} line items a month — more claims than most adjusters write — and past that you top up with
             credits at $0.75 an item. No per-seat math, no per-claim fee, and your first 250 line
             items are free.
           </p>
         </section>
 
         {/* — Tier cards — */}
-        <section className="k-tiers">
-          {TIERS.map((t) => (
+        {/* ⛔ STAGED. TIER_PRICING_LIVE is false, so this renders exactly the
+            two tiers it always has. Flipping that one constant publishes Pro
+            Plus and CAT, swaps the CTA to "Start for $1", and widens the grid.
+            Do not flip it until Stripe can charge for them. */}
+        {TIER_PRICING_LIVE && (
+          <p
+            style={{
+              textAlign: 'center',
+              fontSize: 14,
+              color: 'var(--k-fg-2)',
+              margin: '0 auto 4px',
+              maxWidth: 560,
+            }}
+          >
+            {CLAIM_SIZE_NOTE} Most adjusters never leave Pro &mdash; unused allowance carries
+            forward, so a quiet month pays for a heavy one.
+          </p>
+        )}
+        <section className={`k-tiers${TIER_PRICING_LIVE ? ' k-tiers--4' : ''}`}>
+          {SHOWN_TIERS.map((t) => (
             <div key={t.id} className={`k-tier ${t.primary ? 'k-tier--on' : ''}`}>
               {t.primary && <div className="k-tier-flag">Most popular</div>}
               <div className="k-tier-hd">
@@ -248,15 +326,19 @@ export default function PricingPage() {
                 to={t.primary ? '/sign-up' : '/request-access'}
                 style={{ width: '100%', justifyContent: 'center' }}
               >
-                {t.cta}
+                {TIER_PRICING_LIVE && t.primary ? START_CTA : t.cta}
               </Link>
               {/* The card question is THE objection for cold traffic. Answer it
                   at the button, not 15 FAQ rows below the fold. */}
               {t.primary && (
                 <div className="k-tier-trial">
-                  Card verified at signup · not charged until you pass 250 items · one-click cancel
-                  in Settings → Billing
+                  {TIER_PRICING_LIVE
+                    ? '$1 at signup · 250 items, no deadline · one-click cancel in Settings → Billing'
+                    : 'Card verified at signup · not charged until you pass 250 items · one-click cancel in Settings → Billing'}
                 </div>
+              )}
+              {TIER_PRICING_LIVE && t.id !== 'ent' && (
+                <div className="k-tier-trial">{METER_NOTE}</div>
               )}
               <div className="k-tier-features">
                 {t.features.map(([label, on, hint], i) => (

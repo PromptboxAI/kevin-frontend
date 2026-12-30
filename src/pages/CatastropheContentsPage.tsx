@@ -1,5 +1,6 @@
 import Seo from '../components/Seo'
 import { MktFooter, MktNav } from '../components/MarketingChrome'
+import { INCLUDED_ITEMS_TEXT } from '../lib/plans'
 import {
   ComparisonTable,
   CtaBand,
@@ -115,8 +116,8 @@ export default function CatastropheContentsPage() {
         <section className="k-seosec">
           <h2>The ceiling, stated plainly</h2>
           <p>
-            Claims are unlimited. <strong>Line items are not.</strong> Pro includes 2,000 line items
-            a billing month, and a CAT month is the month most likely to pass it. Here is exactly
+            Claims are unlimited. <strong>Line items are not.</strong> Pro includes{' '}
+            {INCLUDED_ITEMS_TEXT} line items a billing month, and a CAT month is the month most likely to pass it. Here is exactly
             what happens, because finding out mid-deployment is worse than knowing now.
           </p>
           <EvidenceCallout>

@@ -1,5 +1,6 @@
 import Seo from '../components/Seo'
 import { MktFooter, MktNav } from '../components/MarketingChrome'
+import { INCLUDED_ITEMS_TEXT } from '../lib/plans'
 import {
   ComparisonTable,
   CtaBand,
@@ -58,7 +59,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'Does a 2,000-line total loss cost extra?',
-    a: 'Pro includes 2,000 line items a billing month on a flat $249, with unlimited claims — so a single 2,000-line total loss fits inside the allowance. Past it you buy credits at $0.75 an item. There is no per-claim fee, which is the thing that usually makes a total loss expensive on other platforms.',
+    a: 'Pro includes 2,000 line items a billing month on a flat $249, with unlimited claims — so a single 2,000-line total loss fits inside one month’s allowance. Past it you buy credits at $0.75 an item. There is no per-claim fee, which is the thing that usually makes a total loss expensive on other platforms.',
   },
 ]
 
@@ -187,8 +188,8 @@ export default function TotalLossContentsPage() {
         <section className="k-seosec">
           <h2>What it costs to run a total loss</h2>
           <p>
-            Flat $249 a month, unlimited claims, 2,000 line items included each billing month, then
-            credits at $0.75 an item. No per-claim fee and no per-seat maths.
+            Flat $249 a month, unlimited claims, {INCLUDED_ITEMS_TEXT} line items included each
+            billing month, then credits at $0.75 an item. No per-claim fee and no per-seat maths.
           </p>
           <p>
             That matters more on total losses than anywhere else, because a total loss is where

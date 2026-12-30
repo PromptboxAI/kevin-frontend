@@ -72,6 +72,17 @@ RULES = [
     # not. The dead $0.20 survived on six surfaces anyway, one of them inside
     # softwareJsonLd, which no reader ever sees. Legitimate copy denying it
     # ("the server does not do that") is caught by NEGATION_HINTS.
+    # Rule 9 / TIER-PRICING-PLAN.md section 5. The $1 entry is "$1 to start",
+    # NEVER "$1 for your first claim". The claim framing reintroduces the claim
+    # as a billing unit and invites "so what does the second claim cost?", where
+    # every answer is a per-claim slope -- and it UNDERSELLS, since $1 buys 250
+    # items, roughly four 60-photo claims.
+    ("9", "the $1 start framed as a claim",
+     r"\$\s*1\s*(?:dollar|buck)?\s*[^.!?]{0,40}?first\s+claim|first\s+claim[^.!?]{0,40}?\$\s*1\b", "prose"),
+    # Rule 9: a tier is a flat monthly price. A tier name beside a per-claim
+    # figure means a per-claim price crept back in under a new name.
+    ("9", "a tier priced per claim",
+     r"(?:pro\s*plus|cat\s+(?:tier|plan)|enterprise)[^.!?]{0,60}?\$\d[\d,.]*\s*(?:a|per|/)\s*claim", "prose"),
     ("9", "the withdrawn $0.20 post-pay overage",
      r"\$0\.20|0\.20\s+(an|per)\s+item|per[- ]item\s+overage"),
     # Rule 23: the note an adjuster TYPES is 300 chars. The 120 cap belongs to

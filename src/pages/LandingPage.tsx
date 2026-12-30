@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import StickyCta from '../components/StickyCta'
 import PhotoDropDemo from '../components/PhotoDropDemo'
 import { MktFooter, MktNav } from '../components/MarketingChrome'
+import { INCLUDED_ITEMS_TEXT } from '../lib/plans'
 import MktProcessStrip from '../components/MktProcessStrip'
 
 /**
@@ -270,8 +271,8 @@ function ROICalculator() {
         </div>
       </div>
       <div className="k-roi-foot">
-        Based on 4.5 hours saved per claim vs. manual lookup. Kevin is $249/mo, including 2,000 line
-        items.
+        Based on 4.5 hours saved per claim vs. manual lookup. Kevin is $249/mo, including{' '}
+        {INCLUDED_ITEMS_TEXT} line items.
       </div>
     </div>
   )

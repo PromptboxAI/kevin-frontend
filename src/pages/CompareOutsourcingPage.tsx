@@ -1,5 +1,6 @@
 import Seo from '../components/Seo'
 import { MktFooter, MktNav } from '../components/MarketingChrome'
+import { TIER_PRICING_LIVE } from '../lib/plans'
 import {
   ComparisonTable,
   CtaBand,
@@ -116,7 +117,14 @@ export default function CompareOutsourcingPage() {
               [`${BREAK_EVEN} — the crossover`, '$249', '$249', 'Level'],
               ['1,000', '$500', '$249', 'Kevin'],
               ['2,000', '$1,000', '$249', 'Kevin'],
-              ['4,000', '$2,000', '$249 + credits', 'Kevin'],
+              [
+                '4,000',
+                '$2,000',
+                // Under rollover a banked allowance covers this outright, so the
+                // "+ credits" is only true while rollover is unpublished.
+                TIER_PRICING_LIVE ? '$249, inside a banked allowance' : '$249 + credits',
+                'Kevin',
+              ],
             ]}
           />
           <p>

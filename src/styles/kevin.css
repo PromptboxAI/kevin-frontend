@@ -3358,6 +3358,11 @@
       justify-content: center;
       margin: 20px 0 12px;
     }
+    /* Four-tier variant, staged behind TIER_PRICING_LIVE. Declared before the
+       responsive blocks lower in this file on purpose: those collapse
+       .k-tiers to one column at <=1080 and <=820, and a same-specificity rule
+       placed after them would win and strand four columns on a phone. */
+    .k-tiers--4 { grid-template-columns: repeat(4, minmax(0, 260px)); }
     .k-tier {
       position: relative; padding: 28px; border-radius: 14px;
       background: var(--k-bg); border: 1px solid var(--k-line);
